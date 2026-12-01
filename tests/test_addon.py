@@ -57,7 +57,7 @@ def select(*objs):
 
 
 def world_dims(objs):
-    lo, hi, _ = core.world_bounds(objs)
+    lo, hi, _ = core.world_bounds(objs, bpy.context.evaluated_depsgraph_get())
     return tuple(hi[i] - lo[i] for i in range(3))
 
 
@@ -96,12 +96,12 @@ select(a, b, d)
 expected = world_dims([a, b, d])
 check("B1 combined dims", near(dims(), expected), dims())
 check("B2 not a sum", not near(dims(), (5, 5, 5)))
-before = core.world_bounds([a, b, d])
+before = core.world_bounds([a, b, d], bpy.context.evaluated_depsgraph_get())
 settings().resize_mode = 'PROPORTIONAL'
 settings().resize_pivot = 'MEDIAN'
 mid_before = (before[0] + before[1]) * 0.5
 set_dims((dims()[0] * 2, dims()[1], dims()[2]))
-after = core.world_bounds([a, b, d])
+after = core.world_bounds([a, b, d], bpy.context.evaluated_depsgraph_get())
 mid_after = (after[0] + after[1]) * 0.5
 check("B3 doubled", near(dims(), tuple(e * 2 for e in expected)), dims())
 check("B4 median stays", near(mid_before, mid_after), (mid_before, mid_after))
@@ -200,6 +200,48 @@ c = cube(); select(c)
 c.scale = (3, 1, 1); bpy.context.view_layer.update()
 core.update_cache(bpy.context)
 check("J1 live sync after transform", near(dims(), (6, 2, 2)), dims())
+
+# K: modifiers are included in the bounds
+reset_scene()
+c = cube(); select(c)
+mod = c.modifiers.new("Array", 'ARRAY'); mod.count = 3; mod.relative_offset_displace = (1, 0, 0)
+bpy.context.view_layer.update(); core.update_cache(bpy.context)
+check("K1 array modifier included", near(dims(), (6, 2, 2)), dims())
+settings().resize_mode = 'INDEPENDENT'
+set_dims((12, 2, 2))
+check("K2 resize with modifier", near(dims(), (12, 2, 2)) and near(c.scale, (2, 1, 1)), (dims(), tuple(c.scale)))
+mod.count = 1
+bpy.context.view_layer.update(); core.update_cache(bpy.context)
+check("K3 modifier change syncs", near(dims(), (4, 2, 2)), dims())
+
+# L: Geometry Nodes (also on an object whose base mesh is empty)
+def gn_cube_object(size, location=(0, 0, 0), empty_base=False):
+    if empty_base:
+        me = bpy.data.meshes.new("EmptyBase")
+    else:
+        me = bpy.data.meshes.new("Base"); me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    ob = bpy.data.objects.new("GN", me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.location = location
+    ng = bpy.data.node_groups.new("GN_Cube", 'GeometryNodeTree')
+    ng.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    out = ng.nodes.new('NodeGroupOutput')
+    node = ng.nodes.new('GeometryNodeMeshCube')
+    node.inputs["Size"].default_value = (size, size, size)
+    ng.links.new(node.outputs["Mesh"], out.inputs[0])
+    m = ob.modifiers.new("GN", 'NODES'); m.node_group = ng
+    bpy.context.view_layer.update()
+    return ob
+
+reset_scene()
+g = gn_cube_object(3.0); select(g)
+check("L1 geometry nodes included", near(dims(), (3, 3, 3)), dims())
+reset_scene()
+g = gn_cube_object(3.0, empty_base=True); select(g)
+check("L2 GN on empty base mesh counted", core.state.valid and near(dims(), (3, 3, 3)), (core.state.valid, dims()))
+settings().resize_mode = 'PROPORTIONAL'
+set_dims((6, 3, 3))
+check("L3 resize GN object", near(dims(), (6, 6, 6)), dims())
 
 cbb.unregister()
 print("\nFAILURES:", failures if failures else "none")

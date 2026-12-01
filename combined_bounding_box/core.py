@@ -19,8 +19,8 @@ MSG_UNSUPPORTED = (
 )
 MSG_NOT_OBJECT_MODE = "Resize is only available in Object Mode."
 MSG_APPROX = (
-    "Rotated objects were scaled non-uniformly along the world axes; "
-    "the result is approximate."
+    "The result is approximate: rotated objects were scaled non-uniformly "
+    "along the world axes, or a modifier depends on the object's transform."
 )
 
 MIN_DIMENSION = 1e-6
@@ -64,23 +64,29 @@ def selected_meshes(context):
     ]
 
 
-def world_bounds(objs):
+def world_bounds(objs, depsgraph=None):
     """World-axis-aligned bounds of ``objs`` as (min, max, used_count) or None.
 
+    With a ``depsgraph`` the *evaluated* objects are used, so modifiers and
+    Geometry Nodes are included. Without one the base mesh bounds are used.
     Uses the eight local ``bound_box`` corners of every object transformed with
-    ``matrix_world``. Meshes without vertices are skipped.
+    ``matrix_world``. Meshes that are empty (no base vertices and no evaluated
+    bounds) are skipped.
     """
     lo = [math.inf] * 3
     hi = [-math.inf] * 3
     used = 0
-    for ob in objs:
-        mesh = ob.data
-        if mesh is None or len(mesh.vertices) == 0:
+    for orig in objs:
+        ob = orig.evaluated_get(depsgraph) if depsgraph is not None else orig
+        corners = [Vector(c) for c in ob.bound_box]
+        mesh = orig.data
+        base_empty = mesh is None or len(mesh.vertices) == 0
+        if base_empty and all(c.length_squared == 0.0 for c in corners):
             continue
         used += 1
         mw = ob.matrix_world
-        for corner in ob.bound_box:
-            w = mw @ Vector(corner)
+        for corner in corners:
+            w = mw @ corner
             for i in range(3):
                 v = w[i]
                 if v < lo[i]:
@@ -97,7 +103,7 @@ def update_cache(context):
     st = state
     try:
         objs = selected_meshes(context)
-        res = world_bounds(objs) if objs else None
+        res = world_bounds(objs, context.evaluated_depsgraph_get()) if objs else None
     except (AttributeError, RuntimeError, ReferenceError):
         return False
 
