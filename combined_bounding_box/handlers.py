@@ -1,0 +1,90 @@
+"""Automatic real-time sync (no refresh button).
+
+depsgraph_update_post keeps the cached bounds current for selection and
+transform changes, bpy.msgbus covers active object / mode / unit changes and
+undo/redo re-reads the bounds after the scene was restored.
+"""
+
+import bpy
+from bpy.app.handlers import persistent
+
+from . import core
+
+_owner = object()
+
+
+def _refresh():
+    if core.update_cache(bpy.context):
+        core.tag_redraw()
+
+
+@persistent
+def _on_depsgraph_update(scene, depsgraph):
+    if not (
+        depsgraph.id_type_updated('OBJECT')
+        or depsgraph.id_type_updated('MESH')
+        or depsgraph.id_type_updated('SCENE')
+        or depsgraph.id_type_updated('COLLECTION')
+    ):
+        return
+    _refresh()
+
+
+@persistent
+def _on_undo_redo(*args):
+    _refresh()
+
+
+def _on_msgbus():
+    _refresh()
+
+
+def _on_units():
+    core.tag_redraw()
+
+
+def _subscribe():
+    bpy.msgbus.clear_by_owner(_owner)
+    keys = (
+        (bpy.types.LayerObjects, "active"),
+        (bpy.types.Object, "mode"),
+    )
+    for key in keys:
+        try:
+            bpy.msgbus.subscribe_rna(key=key, owner=_owner, args=(), notify=_on_msgbus)
+        except (TypeError, ValueError, RuntimeError):
+            pass
+    for prop in ("system", "scale_length", "length_unit"):
+        try:
+            bpy.msgbus.subscribe_rna(
+                key=(bpy.types.UnitSettings, prop), owner=_owner, args=(), notify=_on_units
+            )
+        except (TypeError, ValueError, RuntimeError):
+            pass
+
+
+@persistent
+def _on_load_post(*args):
+    core.state.reset()
+    _subscribe()
+    _refresh()
+
+
+def register():
+    bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph_update)
+    bpy.app.handlers.undo_post.append(_on_undo_redo)
+    bpy.app.handlers.redo_post.append(_on_undo_redo)
+    bpy.app.handlers.load_post.append(_on_load_post)
+    _subscribe()
+
+
+def unregister():
+    bpy.msgbus.clear_by_owner(_owner)
+    for handler_list, fn in (
+        (bpy.app.handlers.depsgraph_update_post, _on_depsgraph_update),
+        (bpy.app.handlers.undo_post, _on_undo_redo),
+        (bpy.app.handlers.redo_post, _on_undo_redo),
+        (bpy.app.handlers.load_post, _on_load_post),
+    ):
+        if fn in handler_list:
+            handler_list.remove(fn)

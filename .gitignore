@@ -1,0 +1,76 @@
+# ======================================================================
+# SECRETS - never commit these (API keys, tokens, credentials)
+# ======================================================================
+# Environment files (the example/sample templates are allowed)
+.env
+.env.*
+*.env
+.envrc
+!.env.example
+!.env.sample
+!.env.template
+
+# Keys, certificates, keystores
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt.key
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+
+# Tokens, API keys, generic secret files
+*.token
+*.tokens
+*.secret
+*.secrets
+*_secret*
+*_secrets*
+api_key*
+api-key*
+apikey*
+secrets/
+secrets.*
+.secrets/
+
+# Cloud / service credentials
+*credentials*.json
+service-account*.json
+.aws/
+.gcloud/
+.azure/
+.ssh/
+.gnupg/
+
+# Tool configs that commonly hold auth tokens
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+
+# ======================================================================
+# Python / build output
+# ======================================================================
+__pycache__/
+*.pyc
+dist/
+
+# ======================================================================
+# Blender / editor / OS
+# ======================================================================
+*.blend1
+*.tmp
+SVG_Output/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Build output / caches
+__pycache__/
+*.pyc
+dist/

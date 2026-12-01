@@ -1,0 +1,193 @@
+"""Viewport overlay: combined AABB wireframe + X/Y/Z dimension labels.
+
+The draw callbacks only read the cached bounds in ``core.state``.
+"""
+
+import blf
+import bpy
+import gpu
+from bpy_extras.view3d_utils import location_3d_to_region_2d
+from gpu_extras.batch import batch_for_shader
+from mathutils import Vector
+
+from . import core
+
+LINE_COLOR = (1.0, 0.65, 0.12, 1.0)
+LINE_WIDTH = 1.6
+AXIS_COLORS = (
+    (0.96, 0.36, 0.42, 1.0),
+    (0.55, 0.86, 0.25, 1.0),
+    (0.38, 0.60, 1.0, 1.0),
+)
+AXIS_NAMES = ("X", "Y", "Z")
+
+# Corner i: bit0 -> x (0=min, 1=max), bit1 -> y, bit2 -> z.
+_EDGES_BY_AXIS = tuple(
+    tuple((c, c | (1 << a)) for c in range(8) if not c & (1 << a))
+    for a in range(3)
+)
+_ALL_EDGES = tuple(e for edges in _EDGES_BY_AXIS for e in edges)
+
+_handles = []
+_cache = {
+    "version": None, "shader": None, "batch": None, "corners": None,
+    "label_key": None, "labels": None,
+}
+
+
+def _geometry():
+    st = core.state
+    if _cache["version"] != st.version or _cache["batch"] is None:
+        lo, hi = st.bmin, st.bmax
+        corners = [
+            Vector((
+                hi.x if i & 1 else lo.x,
+                hi.y if i & 2 else lo.y,
+                hi.z if i & 4 else lo.z,
+            ))
+            for i in range(8)
+        ]
+        shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
+        verts = [tuple(corners[i]) for edge in _ALL_EDGES for i in edge]
+        _cache.update(
+            version=st.version,
+            corners=corners,
+            shader=shader,
+            batch=batch_for_shader(shader, 'LINES', {"pos": verts}),
+        )
+    return _cache
+
+
+def _format_length(scene, value):
+    units = scene.unit_settings
+    scaled = value * units.scale_length
+    if units.system == 'NONE':
+        return "%.3f" % scaled
+    try:
+        return bpy.utils.units.to_string(
+            units.system, 'LENGTH', scaled, precision=3, split_unit=False
+        )
+    except (TypeError, ValueError, RuntimeError):
+        return "%.3f" % scaled
+
+
+def _labels(scene):
+    units = scene.unit_settings
+    key = (core.state.version, units.system, units.scale_length, units.length_unit)
+    if _cache["label_key"] != key:
+        _cache["label_key"] = key
+        _cache["labels"] = [
+            "%s: %s" % (AXIS_NAMES[i], _format_length(scene, core.state.dims[i]))
+            for i in range(3)
+        ]
+    return _cache["labels"]
+
+
+def _visible(context):
+    if not core.state.valid:
+        return False
+    if not context.window_manager.cbb.show_overlay:
+        return False
+    space = context.space_data
+    return (
+        space is not None
+        and space.type == 'VIEW_3D'
+        and space.overlay.show_overlays
+    )
+
+
+def _draw_view():
+    context = bpy.context
+    if not _visible(context):
+        return
+    geo = _geometry()
+    shader = geo["shader"]
+    region = context.region
+    shader.bind()
+    shader.uniform_float("viewportSize", (region.width, region.height))
+    shader.uniform_float("lineWidth", LINE_WIDTH)
+    gpu.state.blend_set('ALPHA')
+    # Faint pass shows the hidden part of the box, bright pass is depth tested.
+    gpu.state.depth_test_set('NONE')
+    shader.uniform_float("color", (LINE_COLOR[0], LINE_COLOR[1], LINE_COLOR[2], 0.3))
+    geo["batch"].draw(shader)
+    gpu.state.depth_test_set('LESS_EQUAL')
+    shader.uniform_float("color", LINE_COLOR)
+    geo["batch"].draw(shader)
+    gpu.state.depth_test_set('NONE')
+    gpu.state.blend_set('NONE')
+
+
+def _pick_edge(axis, corners, eye):
+    """Edge of ``axis`` nearest to the viewer (bottom edges for X/Y)."""
+    best = None
+    best_dist = None
+    for a, b in _EDGES_BY_AXIS[axis]:
+        if axis != 2 and (a & 4):
+            continue
+        mid = (corners[a] + corners[b]) * 0.5
+        dist = (mid - eye).length_squared
+        if best_dist is None or dist < best_dist:
+            best, best_dist = mid, dist
+    return best
+
+
+def _draw_pill(x, y, w, h, pad):
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    verts = (
+        (x - pad, y - pad), (x + w + pad, y - pad),
+        (x + w + pad, y + h + pad), (x - pad, y + h + pad),
+    )
+    batch = batch_for_shader(shader, 'TRI_FAN', {"pos": verts})
+    shader.bind()
+    shader.uniform_float("color", (0.07, 0.07, 0.07, 0.78))
+    batch.draw(shader)
+
+
+def _draw_pixel():
+    context = bpy.context
+    if not _visible(context):
+        return
+    region = context.region
+    rv3d = context.region_data
+    if rv3d is None:
+        return
+    geo = _geometry()
+    labels = _labels(context.scene)
+    eye = rv3d.view_matrix.inverted().translation
+    scale = context.preferences.system.ui_scale
+    font = 0
+    blf.size(font, 13 * scale)
+    line_h = blf.dimensions(font, "Ag")[1]
+    gpu.state.blend_set('ALPHA')
+    for axis in range(3):
+        mid = _pick_edge(axis, geo["corners"], eye)
+        if mid is None:
+            continue
+        p = location_3d_to_region_2d(region, rv3d, mid)
+        if p is None:
+            continue
+        text = labels[axis]
+        w = blf.dimensions(font, text)[0]
+        x = p.x - w * 0.5
+        y = p.y - line_h * 0.5
+        _draw_pill(x, y, w, line_h, 5 * scale)
+        blf.color(font, *AXIS_COLORS[axis])
+        blf.position(font, x, y, 0)
+        blf.draw(font, text)
+    gpu.state.blend_set('NONE')
+
+
+def register():
+    if _handles:
+        return
+    _handles.append(bpy.types.SpaceView3D.draw_handler_add(_draw_view, (), 'WINDOW', 'POST_VIEW'))
+    _handles.append(bpy.types.SpaceView3D.draw_handler_add(_draw_pixel, (), 'WINDOW', 'POST_PIXEL'))
+
+
+def unregister():
+    for handle in _handles:
+        bpy.types.SpaceView3D.draw_handler_remove(handle, 'WINDOW')
+    _handles.clear()
+    _cache.update(version=None, batch=None, shader=None, corners=None,
+                  label_key=None, labels=None)
