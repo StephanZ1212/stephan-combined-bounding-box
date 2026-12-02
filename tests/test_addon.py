@@ -76,6 +76,7 @@ def dims():
 
 # A: single cube, independent
 reset_scene()
+check("DEF defaults independent + active pivot", settings().resize_mode == "INDEPENDENT" and settings().resize_pivot == "ACTIVE", (settings().resize_mode, settings().resize_pivot))
 c = cube()
 select(c)
 check("A1 dims read", near(dims(), (2, 2, 2)), dims())
@@ -200,6 +201,56 @@ c = cube(); select(c)
 c.scale = (3, 1, 1); bpy.context.view_layer.update()
 core.update_cache(bpy.context)
 check("J1 live sync after transform", near(dims(), (6, 2, 2)), dims())
+
+# M: single object -> local box that follows the rotation
+reset_scene()
+c = cube(); c.rotation_euler = (0, 0, math.radians(45)); bpy.context.view_layer.update(); select(c)
+check("M1 single mode, no marker boxes", core.state.mode == 'SINGLE' and len(core.state.obj_boxes) == 0, core.state.mode)
+check("M2 local dims unaffected by rotation", near(dims(), (2, 2, 2)), dims())
+xs = [p.x for p in core.state.corners]
+check("M3 box rotated with object", abs((max(xs) - min(xs)) - 2 * math.sqrt(2)) < 1e-4, max(xs) - min(xs))
+settings().resize_mode = 'INDEPENDENT'
+set_dims((4, 2, 2))
+check("M4 local resize exact on rotated object",
+      near(dims(), (4, 2, 2)) and near(c.scale, (2, 1, 1))
+      and abs(c.rotation_euler.z - math.radians(45)) < 1e-4 and core.state.message == "",
+      (dims(), tuple(c.scale), c.rotation_euler.z, core.state.message))
+settings().resize_mode = 'PROPORTIONAL'
+c.rotation_euler = (math.radians(30), math.radians(20), math.radians(70))
+bpy.context.view_layer.update(); core.update_cache(bpy.context)
+d0 = dims()
+set_dims((d0[0] * 2, d0[1], d0[2]))
+check("M5 proportional on tilted object", near(dims(), tuple(v * 2 for v in d0)) and core.state.message == "", (dims(), core.state.message))
+settings().resize_mode = 'INDEPENDENT'
+d0 = dims()
+set_dims((d0[0], d0[1] * 1.5, d0[2]))
+check("M6 independent on tilted object exact", near(dims(), (d0[0], d0[1] * 1.5, d0[2])) and core.state.message == "", (dims(), core.state.message))
+
+# N: multi selection -> global box (editable) + per-object local markers
+reset_scene()
+a = cube((0, 0, 0)); b = cube((5, 0, 0)); b.rotation_euler = (0, 0, math.radians(45))
+bpy.context.view_layer.update(); select(a, b)
+check("N1 multi mode with 2 marker boxes", core.state.mode == 'MULTI' and len(core.state.obj_boxes) == 2, (core.state.mode, len(core.state.obj_boxes)))
+check("N2 global dims = world AABB", near(dims(), world_dims([a, b])), dims())
+check("N3 global box axis aligned",
+      len({round(p.x, 5) for p in core.state.corners}) == 2 and len({round(p.y, 5) for p in core.state.corners}) == 2
+      and len({round(p.z, 5) for p in core.state.corners}) == 2)
+check("N4 marker box of rotated object is rotated",
+      any(len({round(p.x, 5) for p in box}) > 2 for box in core.state.obj_boxes))
+check("N5 marker box of unrotated object is aligned",
+      any(len({round(p.x, 5) for p in box}) == 2 for box in core.state.obj_boxes))
+settings().resize_mode = 'PROPORTIONAL'; settings().resize_pivot = 'MEDIAN'
+d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
+check("N6 resizing global box", near(dims(), tuple(v * 2 for v in d0)), dims())
+check("N7 markers follow after resize", len(core.state.obj_boxes) == 2)
+select(a)
+check("N8 back to single when one selected", core.state.mode == 'SINGLE' and len(core.state.obj_boxes) == 0)
+
+# O: selecting a mesh plus a non-mesh stays single
+reset_scene()
+c = cube(); bpy.ops.object.empty_add(); e = bpy.context.active_object
+select(c, e)
+check("O1 mesh + empty -> single", core.state.mode == 'SINGLE' and core.state.count == 1)
 
 # K: modifiers are included in the bounds
 reset_scene()

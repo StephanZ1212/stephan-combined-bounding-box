@@ -43,7 +43,7 @@ class CBB_Settings(bpy.types.PropertyGroup):
             ('INDEPENDENT', "Independent",
              "Scale only the edited axis"),
         ),
-        default='PROPORTIONAL',
+        default='INDEPENDENT',
     )
     resize_pivot: EnumProperty(
         name="Resize Pivot",
@@ -54,7 +54,7 @@ class CBB_Settings(bpy.types.PropertyGroup):
             ('ACTIVE', "Active Object Origin", "Origin of the active object"),
             ('ORIGIN', "World Origin", "World origin (0, 0, 0)"),
         ),
-        default='MEDIAN',
+        default='ACTIVE',
     )
     show_overlay: BoolProperty(
         name="Show Bounding Box & Dimensions",

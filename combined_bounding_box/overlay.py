@@ -1,6 +1,11 @@
-"""Viewport overlay: combined AABB wireframe + X/Y/Z dimension labels.
+"""Viewport overlay: editable box, per-object marker boxes, X/Y/Z labels.
 
-The draw callbacks only read the cached bounds in ``core.state``.
+The draw callbacks only read the cached boxes in ``core.state``.
+
+* Main box (orange, thick): the editable box. SINGLE mode = the object's local
+  box (rotates with it); MULTI mode = global box aligned with the world axes.
+* Marker boxes (light blue, thin): MULTI mode only, one local box per selected
+  object. Display only; they are never edited.
 """
 
 import blf
@@ -12,8 +17,10 @@ from mathutils import Vector
 
 from . import core
 
-LINE_COLOR = (1.0, 0.65, 0.12, 1.0)
-LINE_WIDTH = 1.6
+MAIN_COLOR = (1.0, 0.65, 0.12, 1.0)
+MAIN_WIDTH = 1.8
+MARKER_COLOR = (0.45, 0.85, 1.0, 1.0)
+MARKER_WIDTH = 1.0
 AXIS_COLORS = (
     (0.96, 0.36, 0.42, 1.0),
     (0.55, 0.86, 0.25, 1.0),
@@ -30,30 +37,29 @@ _ALL_EDGES = tuple(e for edges in _EDGES_BY_AXIS for e in edges)
 
 _handles = []
 _cache = {
-    "version": None, "shader": None, "batch": None, "corners": None,
-    "label_key": None, "labels": None,
+    "version": None, "shader": None, "main": None, "markers": None,
+    "corners": None, "label_key": None, "labels": None,
 }
 
 
 def _geometry():
     st = core.state
-    if _cache["version"] != st.version or _cache["batch"] is None:
-        lo, hi = st.bmin, st.bmax
-        corners = [
-            Vector((
-                hi.x if i & 1 else lo.x,
-                hi.y if i & 2 else lo.y,
-                hi.z if i & 4 else lo.z,
-            ))
-            for i in range(8)
-        ]
+    if _cache["version"] != st.version or _cache["main"] is None:
+        corners = [Vector(c) for c in st.corners]
         shader = gpu.shader.from_builtin('POLYLINE_UNIFORM_COLOR')
-        verts = [tuple(corners[i]) for edge in _ALL_EDGES for i in edge]
+        main_verts = [tuple(corners[i]) for edge in _ALL_EDGES for i in edge]
+        marker_verts = [
+            tuple(box[i]) for box in st.obj_boxes for edge in _ALL_EDGES for i in edge
+        ]
         _cache.update(
             version=st.version,
             corners=corners,
             shader=shader,
-            batch=batch_for_shader(shader, 'LINES', {"pos": verts}),
+            main=batch_for_shader(shader, 'LINES', {"pos": main_verts}),
+            markers=(
+                batch_for_shader(shader, 'LINES', {"pos": marker_verts})
+                if marker_verts else None
+            ),
         )
     return _cache
 
@@ -96,6 +102,17 @@ def _visible(context):
     )
 
 
+def _draw_lines(shader, batch, color, width):
+    shader.uniform_float("lineWidth", width)
+    # Faint pass shows the hidden part, bright pass is depth tested.
+    gpu.state.depth_test_set('NONE')
+    shader.uniform_float("color", (color[0], color[1], color[2], 0.3))
+    batch.draw(shader)
+    gpu.state.depth_test_set('LESS_EQUAL')
+    shader.uniform_float("color", color)
+    batch.draw(shader)
+
+
 def _draw_view():
     context = bpy.context
     if not _visible(context):
@@ -105,21 +122,16 @@ def _draw_view():
     region = context.region
     shader.bind()
     shader.uniform_float("viewportSize", (region.width, region.height))
-    shader.uniform_float("lineWidth", LINE_WIDTH)
     gpu.state.blend_set('ALPHA')
-    # Faint pass shows the hidden part of the box, bright pass is depth tested.
-    gpu.state.depth_test_set('NONE')
-    shader.uniform_float("color", (LINE_COLOR[0], LINE_COLOR[1], LINE_COLOR[2], 0.3))
-    geo["batch"].draw(shader)
-    gpu.state.depth_test_set('LESS_EQUAL')
-    shader.uniform_float("color", LINE_COLOR)
-    geo["batch"].draw(shader)
+    if geo["markers"] is not None:
+        _draw_lines(shader, geo["markers"], MARKER_COLOR, MARKER_WIDTH)
+    _draw_lines(shader, geo["main"], MAIN_COLOR, MAIN_WIDTH)
     gpu.state.depth_test_set('NONE')
     gpu.state.blend_set('NONE')
 
 
 def _pick_edge(axis, corners, eye):
-    """Edge of ``axis`` nearest to the viewer (bottom edges for X/Y)."""
+    """Midpoint of the ``axis`` edge nearest to the viewer (bottom edges for X/Y)."""
     best = None
     best_dist = None
     for a, b in _EDGES_BY_AXIS[axis]:
@@ -189,5 +201,5 @@ def unregister():
     for handle in _handles:
         bpy.types.SpaceView3D.draw_handler_remove(handle, 'WINDOW')
     _handles.clear()
-    _cache.update(version=None, batch=None, shader=None, corners=None,
+    _cache.update(version=None, main=None, markers=None, shader=None, corners=None,
                   label_key=None, labels=None)

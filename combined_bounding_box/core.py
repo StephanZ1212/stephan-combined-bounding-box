@@ -1,11 +1,21 @@
 """Core logic for Combined Bounding Box.
 
-Selection filter, cached world-space AABB and the pivot based resize maths.
+Two box modes, both computed from the *evaluated* geometry (modifiers and
+Geometry Nodes included):
+
+* SINGLE - exactly one mesh is selected. The box is that object's oriented
+  (local) bounding box, so it rotates with the object. Dimensions are the
+  local size along the object's own axes and edits scale those axes.
+* MULTI  - several meshes are selected. The box is the global bounding box,
+  aligned with the world axes. Only this box is editable. A local, oriented box
+  per object is kept as a display-only marker.
+
 Nothing in here draws anything: the panel and the viewport overlay only read
 ``state``, which is refreshed by the depsgraph / msgbus handlers.
 """
 
 import math
+from types import SimpleNamespace
 
 import bpy
 from mathutils import Matrix, Vector
@@ -24,10 +34,11 @@ MSG_APPROX = (
 )
 
 MIN_DIMENSION = 1e-6
+MAX_OBJECT_BOXES = 256  # per-object marker boxes drawn in MULTI mode
 
 
 class _State:
-    """Cached combined bounds. Written by update_cache(), read by UI/overlay."""
+    """Cached boxes. Written by update_cache(), read by UI/overlay."""
 
     def __init__(self):
         self.reset()
@@ -35,10 +46,15 @@ class _State:
     def reset(self):
         self.initialized = False
         self.valid = False
+        self.mode = 'NONE'          # 'NONE' | 'SINGLE' | 'MULTI'
         self.count = 0
-        self.bmin = Vector((0.0, 0.0, 0.0))
+        self.dims = (0.0, 0.0, 0.0)  # editable dimensions (local or global)
+        self.corners = []            # 8 world-space corners of the editable box
+        self.obj_boxes = []          # MULTI: 8 world corners per selected object
+        self.center = Vector((0.0, 0.0, 0.0))
+        self.frame = Matrix.Identity(4)  # axes the dimensions are measured along
+        self.bmin = Vector((0.0, 0.0, 0.0))  # world AABB of the editable box
         self.bmax = Vector((0.0, 0.0, 0.0))
-        self.dims = (0.0, 0.0, 0.0)
         self.signature = None
         self.version = 0
         self.message = ""
@@ -64,53 +80,104 @@ def selected_meshes(context):
     ]
 
 
+def _box_corners(lo, hi):
+    """8 corners; bit0 -> x (0=min, 1=max), bit1 -> y, bit2 -> z."""
+    return [
+        Vector((
+            hi.x if i & 1 else lo.x,
+            hi.y if i & 2 else lo.y,
+            hi.z if i & 4 else lo.z,
+        ))
+        for i in range(8)
+    ]
+
+
+def _min_max(points):
+    lo = Vector((min(p.x for p in points), min(p.y for p in points), min(p.z for p in points)))
+    hi = Vector((max(p.x for p in points), max(p.y for p in points), max(p.z for p in points)))
+    return lo, hi
+
+
 def world_bounds(objs, depsgraph=None):
     """World-axis-aligned bounds of ``objs`` as (min, max, used_count) or None.
 
     With a ``depsgraph`` the *evaluated* objects are used, so modifiers and
-    Geometry Nodes are included. Without one the base mesh bounds are used.
-    Uses the eight local ``bound_box`` corners of every object transformed with
-    ``matrix_world``. Meshes that are empty (no base vertices and no evaluated
-    bounds) are skipped.
+    Geometry Nodes are included. Meshes that are empty (no base vertices and no
+    evaluated bounds) are skipped.
     """
-    lo = [math.inf] * 3
-    hi = [-math.inf] * 3
-    used = 0
+    entries = _object_entries(objs, depsgraph)
+    if not entries:
+        return None
+    lo, hi = _min_max([c for entry in entries for c in entry[3]])
+    return lo, hi, len(entries)
+
+
+def _object_entries(objs, depsgraph):
+    """[(evaluated_obj, local_min, local_max, world_corners)] for non-empty meshes."""
+    entries = []
     for orig in objs:
         ob = orig.evaluated_get(depsgraph) if depsgraph is not None else orig
-        corners = [Vector(c) for c in ob.bound_box]
+        pts = [Vector(c) for c in ob.bound_box]
         mesh = orig.data
         base_empty = mesh is None or len(mesh.vertices) == 0
-        if base_empty and all(c.length_squared == 0.0 for c in corners):
+        if base_empty and all(p.length_squared == 0.0 for p in pts):
             continue
-        used += 1
+        lo, hi = _min_max(pts)
         mw = ob.matrix_world
-        for corner in corners:
-            w = mw @ corner
-            for i in range(3):
-                v = w[i]
-                if v < lo[i]:
-                    lo[i] = v
-                if v > hi[i]:
-                    hi[i] = v
-    if used == 0:
+        entries.append((ob, lo, hi, [mw @ c for c in _box_corners(lo, hi)]))
+    return entries
+
+
+def compute_boxes(objs, depsgraph=None):
+    """Boxes for ``objs`` as a namespace, or None when nothing counts."""
+    entries = _object_entries(objs, depsgraph)
+    if not entries:
         return None
-    return Vector(lo), Vector(hi), used
+
+    if len(entries) == 1:
+        ob, lo, hi, world = entries[0]
+        _loc, rot, scale = ob.matrix_world.decompose()
+        size = hi - lo
+        return SimpleNamespace(
+            mode='SINGLE',
+            count=1,
+            dims=tuple(size[i] * abs(scale[i]) for i in range(3)),
+            corners=world,
+            obj_boxes=[],
+            center=(world[0] + world[7]) * 0.5,
+            frame=rot.to_matrix().to_4x4(),
+        )
+
+    lo, hi = _min_max([c for entry in entries for c in entry[3]])
+    return SimpleNamespace(
+        mode='MULTI',
+        count=len(entries),
+        dims=tuple(hi[i] - lo[i] for i in range(3)),
+        corners=_box_corners(lo, hi),
+        obj_boxes=[entry[3] for entry in entries[:MAX_OBJECT_BOXES]],
+        center=(lo + hi) * 0.5,
+        frame=Matrix.Identity(4),
+    )
 
 
 def update_cache(context):
-    """Recompute the cached bounds. Returns True when something changed."""
+    """Recompute the cached boxes. Returns True when something changed."""
     st = state
     try:
         objs = selected_meshes(context)
-        res = world_bounds(objs, context.evaluated_depsgraph_get()) if objs else None
+        res = compute_boxes(objs, context.evaluated_depsgraph_get()) if objs else None
     except (AttributeError, RuntimeError, ReferenceError):
         return False
 
     signature = None
     if res is not None:
-        lo, hi, used = res
-        signature = (used, tuple(lo), tuple(hi))
+        signature = (
+            res.mode,
+            res.count,
+            res.dims,
+            tuple(tuple(c) for c in res.corners),
+            tuple(tuple(tuple(c) for c in box) for box in res.obj_boxes),
+        )
 
     first = not st.initialized
     st.initialized = True
@@ -120,18 +187,27 @@ def update_cache(context):
     st.signature = signature
     st.version += 1
     st.message = ""
-    if signature is None:
+    if res is None:
         st.valid = False
+        st.mode = 'NONE'
         st.count = 0
+        st.dims = (0.0, 0.0, 0.0)
+        st.corners = []
+        st.obj_boxes = []
+        st.center = Vector((0.0, 0.0, 0.0))
+        st.frame = Matrix.Identity(4)
         st.bmin = Vector((0.0, 0.0, 0.0))
         st.bmax = Vector((0.0, 0.0, 0.0))
-        st.dims = (0.0, 0.0, 0.0)
     else:
         st.valid = True
-        st.count = used
-        st.bmin = lo
-        st.bmax = hi
-        st.dims = tuple(hi[i] - lo[i] for i in range(3))
+        st.mode = res.mode
+        st.count = res.count
+        st.dims = res.dims
+        st.corners = res.corners
+        st.obj_boxes = res.obj_boxes
+        st.center = res.center
+        st.frame = res.frame
+        st.bmin, st.bmax = _min_max(res.corners)
     return True
 
 
@@ -165,7 +241,7 @@ def resolve_pivot(context, objs, mode):
         if active is not None and active in objs:
             return active.matrix_world.translation.copy(), notice
         notice = "Active object is not a selected mesh; used Median Point."
-    return (state.bmin + state.bmax) * 0.5, notice
+    return state.center.copy(), notice
 
 
 def _unsupported(objs, frozen):
@@ -194,13 +270,17 @@ def _assign_basis(ob, basis):
 
 
 def apply_resize(context, factors, pivot_mode):
-    """Scale the selected meshes by ``factors`` (world axes) around the pivot.
+    """Scale the selected meshes by ``factors`` around the pivot.
 
-    M_new = T(p) . S(f) . T(-p) . M_old, converted back to local space with the
-    (new) parent matrix. Selected children of selected parents are handled by
-    their own world matrix, so nothing is scaled twice. Unselected children of
-    selected objects keep their world transform.
-    Returns (ok, message).
+    The factors act along ``state.frame``: the object's own axes in SINGLE mode
+    (exact for any rotation) or the world axes in MULTI mode.
+
+        M_new = T(p) . F . S(f) . F^-1 . T(-p) . M_old
+
+    converted back to local space with the (new) parent matrix. Selected
+    children of selected parents are handled by their own world matrix, so
+    nothing is scaled twice. Unselected children of selected objects keep their
+    world transform. Returns (ok, message).
     """
     objs = selected_meshes(context)
     if not objs:
@@ -219,13 +299,16 @@ def apply_resize(context, factors, pivot_mode):
         return False, MSG_UNSUPPORTED
 
     pivot, notice = resolve_pivot(context, objs, pivot_mode)
+    frame = state.frame.copy()
+    expected = tuple(state.dims[i] * factors[i] for i in range(3))
     m_resize = (
         Matrix.Translation(pivot)
+        @ frame
         @ Matrix.Diagonal(Vector((factors[0], factors[1], factors[2], 1.0)))
+        @ frame.inverted_safe()
         @ Matrix.Translation(-pivot)
     )
     new_world = {ob: m_resize @ old_world[ob] for ob in objs}
-    expected = tuple(state.dims[i] * factors[i] for i in range(3))
 
     for ob in objs + frozen:
         target = new_world.get(ob, old_world[ob])
@@ -251,7 +334,7 @@ def apply_resize(context, factors, pivot_mode):
 
 
 def resize_to(context, new_dims, mode, pivot_mode):
-    """Resize the selection so its combined dimensions become ``new_dims``.
+    """Resize the selection so its box dimensions become ``new_dims``.
 
     ``new_dims`` is the full XYZ triple coming from the property; the axis (or
     axes) that differ from the cached dimensions are the edited ones.
@@ -276,7 +359,7 @@ def resize_to(context, new_dims, mode, pivot_mode):
 
     for i in changed:
         value = new_dims[i]
-        if not math.isfinite(value) or value <= 0.0:
+        if value <= 0.0:
             return False, MSG_NOT_POSITIVE
         if old[i] <= MIN_DIMENSION:
             return False, MSG_ZERO_AXIS
