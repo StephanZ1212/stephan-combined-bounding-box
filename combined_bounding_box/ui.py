@@ -33,10 +33,9 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
 
         if valid:
             layout.label(text="Selected Objects:  %d" % st.count)
-            if st.mode == 'SINGLE':
-                layout.label(text="Box: Local (follows the object)")
-            else:
-                layout.label(text="Box: Global (world axes)")
+            layout.label(text="Box: Local (follows the object)" if st.oriented else "Box: Global (world axes)")
+            if st.count == 1:
+                layout.prop(settings, "follow_rotation")
         else:
             layout.label(text=core.MSG_NO_MESH, icon='INFO')
 
@@ -45,7 +44,7 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
         layout.prop(settings, "show_overlay")
 
         layout.separator(factor=0.5)
-        layout.label(text="Dimensions (Local)" if st.mode == 'SINGLE' else "Dimensions (Global)")
+        layout.label(text="Dimensions (Local)" if st.oriented else "Dimensions (Global)")
         col = layout.column(align=True)
         col.use_property_split = True
         col.use_property_decorate = False
@@ -53,7 +52,7 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
         for index, axis in enumerate("XYZ"):
             col.prop(context.scene, "cbb_dimensions", index=index, text=axis)
 
-        if valid and st.mode == 'MULTI' and settings.show_overlay:
+        if valid and st.obj_boxes and settings.show_overlay:
             _wrapped_label(layout, "Thin blue boxes show each object's local box. Only the global box is edited.",
                            icon='INFO')
 

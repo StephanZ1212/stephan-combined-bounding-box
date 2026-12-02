@@ -33,6 +33,11 @@ def _tag_redraw(self, context):
     core.tag_redraw()
 
 
+def _on_follow_changed(self, context):
+    core.update_cache(context)
+    core.tag_redraw()
+
+
 class CBB_Settings(bpy.types.PropertyGroup):
     resize_mode: EnumProperty(
         name="Resize Mode",
@@ -55,6 +60,13 @@ class CBB_Settings(bpy.types.PropertyGroup):
             ('ORIGIN', "World Origin", "World origin (0, 0, 0)"),
         ),
         default='ACTIVE',
+    )
+    follow_rotation: BoolProperty(
+        name="Follow Object Rotation",
+        description="Single selection: orient the box (and the dimensions) with the object's own axes. "
+                    "Off: use a box aligned with the world axes",
+        default=True,
+        update=_on_follow_changed,
     )
     show_overlay: BoolProperty(
         name="Show Bounding Box & Dimensions",

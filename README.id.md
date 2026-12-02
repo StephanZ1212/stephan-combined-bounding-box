@@ -9,14 +9,15 @@ Addon Blender untuk membaca dan mengubah ukuran **bounding box dari objek mesh y
 
 | Seleksi | Box yang diedit | Dimensi | Box tambahan |
 |---|---|---|---|
-| **Satu mesh** | **Box lokal** objek; ikut berotasi bersama objek | Ukuran sepanjang sumbu objek itu sendiri | tidak ada |
+| **Satu mesh** (*Follow Object Rotation* aktif, default) | **Box lokal** objek; ikut berotasi bersama objek | Ukuran sepanjang sumbu objek itu sendiri | tidak ada |
+| **Satu mesh** (*Follow Object Rotation* mati) | **Box global** objek itu, sejajar sumbu world | Ukuran sepanjang X/Y/Z world | Box lokal objek yang tipis (hanya penanda) |
 | **Beberapa mesh** | **Box global**, sejajar sumbu world | Ukuran sepanjang X/Y/Z world | **Box lokal tipis per objek** (ikut rotasi masing-masing). Hanya penanda, tidak bisa diedit |
 
 Bounds dihitung dari geometri **hasil evaluasi**, jadi modifier dan Geometry Nodes ikut dihitung.
 
 ## Fitur
 
-- Box dan dimensi selalu live, tanpa tombol refresh.
+- Box dan dimensi selalu live, tanpa tombol refresh. Animasi keyframe, playback, dan scrubbing ikut memperbarui box secara real-time.
 - **Dimensions X/Y/Z** bisa diedit: ketik atau drag langsung mengubah ukuran seleksi.
 - **Resize Mode**: *Independent* (default) atau *Proportional*.
 - **Resize Pivot**: *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.

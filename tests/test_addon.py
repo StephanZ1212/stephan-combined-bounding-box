@@ -252,6 +252,64 @@ c = cube(); bpy.ops.object.empty_add(); e = bpy.context.active_object
 select(c, e)
 check("O1 mesh + empty -> single", core.state.mode == 'SINGLE' and core.state.count == 1)
 
+# P: keyframe animation updates the box in real time (no manual refresh)
+def keyed_cube():
+    reset_scene()
+    c = cube()
+    bpy.context.scene.frame_start = 1; bpy.context.scene.frame_end = 20
+    bpy.context.scene.frame_set(1)
+    return c
+
+c = keyed_cube()
+c.location = (0, 0, 0); c.keyframe_insert("location", frame=1)
+c.location = (5, 0, 0); c.keyframe_insert("location", frame=10)
+bpy.context.scene.frame_set(1); select(c)
+check("P1 start frame center", abs(core.state.center.x) < 1e-4, core.state.center)
+bpy.context.scene.frame_set(10)
+check("P2 location keyframe updates box", abs(core.state.center.x - 5.0) < 1e-4 and abs(core.state.corners[0].x - 4.0) < 1e-4, (core.state.center, core.state.corners[0]))
+bpy.context.scene.frame_set(5)
+check("P3 in-between frame updates box", 0.5 < core.state.center.x < 4.5, core.state.center)
+
+c = keyed_cube()
+c.rotation_euler = (0, 0, 0); c.keyframe_insert("rotation_euler", frame=1)
+c.rotation_euler = (0, 0, math.radians(90)); c.keyframe_insert("rotation_euler", frame=10)
+bpy.context.scene.frame_set(1); select(c)
+bpy.context.scene.frame_set(10)
+check("P4 rotation keyframe: local box follows, dims stay", near(dims(), (2, 2, 2)) and abs(core.state.frame.to_3x3().col[0].y - 1.0) < 1e-3, (dims(), core.state.frame))
+
+c = keyed_cube()
+c.scale = (1, 1, 1); c.keyframe_insert("scale", frame=1)
+c.scale = (3, 1, 1); c.keyframe_insert("scale", frame=10)
+bpy.context.scene.frame_set(1); select(c)
+check("P5 start dims", near(dims(), (2, 2, 2)), dims())
+bpy.context.scene.frame_set(10)
+check("P6 scale keyframe updates dimensions", near(dims(), (6, 2, 2)), dims())
+
+c = keyed_cube()
+c.rotation_euler = (0, 0, 0); c.keyframe_insert("rotation_euler", frame=1)
+c.rotation_euler = (0, 0, math.radians(45)); c.keyframe_insert("rotation_euler", frame=10)
+settings().follow_rotation = False
+bpy.context.scene.frame_set(1); select(c)
+check("P7 world-aligned box at start", near(dims(), (2, 2, 2)), dims())
+bpy.context.scene.frame_set(10)
+s2 = 2 * math.sqrt(2)
+check("P8 world-aligned box grows when animated rotation", near(dims(), (s2, s2, 2)), dims())
+
+# Q: Follow Object Rotation toggle (single selection)
+reset_scene()
+c = cube(); c.rotation_euler = (0, 0, math.radians(45)); bpy.context.view_layer.update(); select(c)
+check("Q1 default follows rotation", settings().follow_rotation and core.state.oriented and near(dims(), (2, 2, 2)), dims())
+settings().follow_rotation = False
+check("Q2 off -> world-aligned box + 1 marker",
+      (not core.state.oriented) and core.state.mode == 'SINGLE' and near(dims(), (s2, s2, 2)) and len(core.state.obj_boxes) == 1,
+      (core.state.oriented, dims(), len(core.state.obj_boxes)))
+check("Q3 box axis aligned", len({round(p.x, 5) for p in core.state.corners}) == 2)
+settings().resize_mode = 'PROPORTIONAL'
+d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
+check("Q4 resize the world-aligned box of one object", near(dims(), tuple(v * 2 for v in d0)) and near(c.scale, (2, 2, 2)), (dims(), tuple(c.scale)))
+settings().follow_rotation = True
+check("Q5 toggle on again -> local box", core.state.oriented and near(dims(), (4, 4, 4)), dims())
+
 # K: modifiers are included in the bounds
 reset_scene()
 c = cube(); select(c)

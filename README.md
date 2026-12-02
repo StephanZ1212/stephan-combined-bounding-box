@@ -10,14 +10,15 @@ Blender add-on that reads and resizes the **bounding box of the selected mesh ob
 
 | Selection | Editable box | Dimensions | Extra boxes |
 |---|---|---|---|
-| **One mesh** | The object's **local box**; it rotates with the object | Size along the object's own axes (like Blender's *Dimensions*) | none |
+| **One mesh** (*Follow Object Rotation* on, default) | The object's **local box**; it rotates with the object | Size along the object's own axes (like Blender's *Dimensions*) | none |
+| **One mesh** (*Follow Object Rotation* off) | The **global box** of that object, aligned with the world axes | Size along world X/Y/Z | The object's thin local box (display only) |
 | **Several meshes** | The **global box**, aligned with the world axes | Size along world X/Y/Z | A thin **local box per object** (follows each object's rotation). Display only, never edited |
 
 Bounds come from the **evaluated** geometry, so modifiers and Geometry Nodes are included.
 
 ## Features
 
-- Live box and dimensions, no refresh button.
+- Live box and dimensions, no refresh button. Keyframe animation, playback and scrubbing update the box in real time.
 - Editable **Dimensions X/Y/Z**: typing or dragging resizes the selection immediately.
 - **Resize Mode**: *Independent* (default, edited axis only) or *Proportional* (one factor for all axes).
 - **Resize Pivot**: *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.

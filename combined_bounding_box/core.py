@@ -1,14 +1,16 @@
 """Core logic for Combined Bounding Box.
 
-Two box modes, both computed from the *evaluated* geometry (modifiers and
-Geometry Nodes included):
+Boxes are computed from the *evaluated* geometry (modifiers, Geometry Nodes
+and animation included):
 
-* SINGLE - exactly one mesh is selected. The box is that object's oriented
-  (local) bounding box, so it rotates with the object. Dimensions are the
-  local size along the object's own axes and edits scale those axes.
-* MULTI  - several meshes are selected. The box is the global bounding box,
-  aligned with the world axes. Only this box is editable. A local, oriented box
-  per object is kept as a display-only marker.
+* One mesh selected and "Follow Object Rotation" on (default): the box is that
+  object's oriented (local) bounding box, so it rotates with the object.
+  Dimensions are the local size along the object's own axes and edits scale
+  those axes.
+* Otherwise (several meshes, or one mesh with "Follow Object Rotation" off):
+  the box is the global bounding box, aligned with the world axes. Only this
+  box is editable. A local, oriented box per object is kept as a display-only
+  marker.
 
 Nothing in here draws anything: the panel and the viewport overlay only read
 ``state``, which is refreshed by the depsgraph / msgbus handlers.
@@ -46,7 +48,8 @@ class _State:
     def reset(self):
         self.initialized = False
         self.valid = False
-        self.mode = 'NONE'          # 'NONE' | 'SINGLE' | 'MULTI'
+        self.mode = 'NONE'          # 'NONE' | 'SINGLE' | 'MULTI' (selection kind)
+        self.oriented = False       # True: box follows the object (local), False: world aligned
         self.count = 0
         self.dims = (0.0, 0.0, 0.0)  # editable dimensions (local or global)
         self.corners = []            # 8 world-space corners of the editable box
@@ -128,18 +131,19 @@ def _object_entries(objs, depsgraph):
     return entries
 
 
-def compute_boxes(objs, depsgraph=None):
+def compute_boxes(objs, depsgraph=None, follow_rotation=True):
     """Boxes for ``objs`` as a namespace, or None when nothing counts."""
     entries = _object_entries(objs, depsgraph)
     if not entries:
         return None
 
-    if len(entries) == 1:
+    if len(entries) == 1 and follow_rotation:
         ob, lo, hi, world = entries[0]
         _loc, rot, scale = ob.matrix_world.decompose()
         size = hi - lo
         return SimpleNamespace(
             mode='SINGLE',
+            oriented=True,
             count=1,
             dims=tuple(size[i] * abs(scale[i]) for i in range(3)),
             corners=world,
@@ -150,7 +154,8 @@ def compute_boxes(objs, depsgraph=None):
 
     lo, hi = _min_max([c for entry in entries for c in entry[3]])
     return SimpleNamespace(
-        mode='MULTI',
+        mode='SINGLE' if len(entries) == 1 else 'MULTI',
+        oriented=False,
         count=len(entries),
         dims=tuple(hi[i] - lo[i] for i in range(3)),
         corners=_box_corners(lo, hi),
@@ -160,12 +165,22 @@ def compute_boxes(objs, depsgraph=None):
     )
 
 
+def _follow_rotation(context):
+    try:
+        return bool(context.window_manager.cbb.follow_rotation)
+    except AttributeError:
+        return True
+
+
 def update_cache(context):
     """Recompute the cached boxes. Returns True when something changed."""
     st = state
     try:
         objs = selected_meshes(context)
-        res = compute_boxes(objs, context.evaluated_depsgraph_get()) if objs else None
+        res = (
+            compute_boxes(objs, context.evaluated_depsgraph_get(), _follow_rotation(context))
+            if objs else None
+        )
     except (AttributeError, RuntimeError, ReferenceError):
         return False
 
@@ -173,6 +188,7 @@ def update_cache(context):
     if res is not None:
         signature = (
             res.mode,
+            res.oriented,
             res.count,
             res.dims,
             tuple(tuple(c) for c in res.corners),
@@ -190,6 +206,7 @@ def update_cache(context):
     if res is None:
         st.valid = False
         st.mode = 'NONE'
+        st.oriented = False
         st.count = 0
         st.dims = (0.0, 0.0, 0.0)
         st.corners = []
@@ -201,6 +218,7 @@ def update_cache(context):
     else:
         st.valid = True
         st.mode = res.mode
+        st.oriented = res.oriented
         st.count = res.count
         st.dims = res.dims
         st.corners = res.corners
