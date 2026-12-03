@@ -1,19 +1,21 @@
 """Core logic for Combined Bounding Box.
 
-Boxes are computed from the *evaluated* geometry (modifiers, Geometry Nodes
-and animation included):
+Boxes are computed from the *evaluated* geometry (modifiers, Geometry Nodes and
+animation included):
 
 * One mesh selected and "Follow Object Rotation" on (default): the box is that
-  object's oriented (local) bounding box, so it rotates with the object.
-  Dimensions are the local size along the object's own axes and edits scale
-  those axes.
-* Otherwise (several meshes, or one mesh with "Follow Object Rotation" off):
-  the box is the global bounding box, aligned with the world axes. Only this
-  box is editable. A local, oriented box per object is kept as a display-only
-  marker.
+  object's oriented (local) bounding box and rotates with the object. The
+  dimensions are measured along the object's own axes.
+* One mesh selected and "Follow Object Rotation" off: world-aligned box.
+* Several meshes: the *global* box. World-aligned by default, or aligned to the
+  rotation of the reference (active / last selected) object when
+  "Follow Last Selection Rotation" is on. Only this box is edited; a local box
+  per object is kept as a display-only marker.
 
-Nothing in here draws anything: the panel and the viewport overlay only read
-``state``, which is refreshed by the depsgraph / msgbus handlers.
+Individual objects of a multi selection can be resized on their own
+(``resize_object``). Nothing in here draws anything: the panel and the
+viewport overlay only read ``state``, refreshed by the depsgraph / frame change
+/ msgbus handlers.
 """
 
 import math
@@ -22,7 +24,7 @@ from types import SimpleNamespace
 import bpy
 from mathutils import Matrix, Vector
 
-MSG_NO_MESH = "Select at least one mesh object"
+MSG_NO_MESH = "No Mesh Object Selected"
 MSG_NOT_POSITIVE = "Dimensions must be greater than zero."
 MSG_ZERO_AXIS = "Cannot resize: current dimension on this axis is zero."
 MSG_UNSUPPORTED = (
@@ -36,7 +38,10 @@ MSG_APPROX = (
 )
 
 MIN_DIMENSION = 1e-6
-MAX_OBJECT_BOXES = 256  # per-object marker boxes drawn in MULTI mode
+MAX_OBJECT_BOXES = 256  # per-object marker boxes drawn in multi selection
+
+# Advanced list rows the user expanded (session UI state, keyed by session_uid).
+expanded_uids = set()
 
 
 class _State:
@@ -48,12 +53,14 @@ class _State:
     def reset(self):
         self.initialized = False
         self.valid = False
-        self.mode = 'NONE'          # 'NONE' | 'SINGLE' | 'MULTI' (selection kind)
-        self.oriented = False       # True: box follows the object (local), False: world aligned
+        self.mode = 'NONE'           # 'NONE' | 'SINGLE' | 'MULTI' (selection kind)
+        self.oriented = False        # True: box axes follow an object, False: world
         self.count = 0
-        self.dims = (0.0, 0.0, 0.0)  # editable dimensions (local or global)
+        self.items = []              # [(object name, session_uid)] of counted meshes
+        self.reference = ""          # name of the active / last selected mesh
+        self.dims = (0.0, 0.0, 0.0)  # editable dimensions along ``frame``
         self.corners = []            # 8 world-space corners of the editable box
-        self.obj_boxes = []          # MULTI: 8 world corners per selected object
+        self.obj_boxes = []          # multi: 8 world corners per selected object
         self.center = Vector((0.0, 0.0, 0.0))
         self.frame = Matrix.Identity(4)  # axes the dimensions are measured along
         self.bmin = Vector((0.0, 0.0, 0.0))  # world AABB of the editable box
@@ -83,6 +90,16 @@ def selected_meshes(context):
     ]
 
 
+def reference_object(context, objs):
+    """Active object if it is a selected mesh, else the last selected mesh."""
+    if not objs:
+        return None
+    active = context.view_layer.objects.active
+    if active is not None and active in objs:
+        return active
+    return objs[-1]
+
+
 def _box_corners(lo, hi):
     """8 corners; bit0 -> x (0=min, 1=max), bit1 -> y, bit2 -> z."""
     return [
@@ -101,96 +118,124 @@ def _min_max(points):
     return lo, hi
 
 
-def world_bounds(objs, depsgraph=None):
-    """World-axis-aligned bounds of ``objs`` as (min, max, used_count) or None.
-
-    With a ``depsgraph`` the *evaluated* objects are used, so modifiers and
-    Geometry Nodes are included. Meshes that are empty (no base vertices and no
-    evaluated bounds) are skipped.
-    """
-    entries = _object_entries(objs, depsgraph)
-    if not entries:
-        return None
-    lo, hi = _min_max([c for entry in entries for c in entry[3]])
-    return lo, hi, len(entries)
-
-
-def _object_entries(objs, depsgraph):
-    """[(evaluated_obj, local_min, local_max, world_corners)] for non-empty meshes."""
+def _entries(objs, depsgraph):
+    """Per non-empty mesh: original, evaluated object, local min/max, world corners."""
     entries = []
     for orig in objs:
-        ob = orig.evaluated_get(depsgraph) if depsgraph is not None else orig
-        pts = [Vector(c) for c in ob.bound_box]
+        ev = orig.evaluated_get(depsgraph) if depsgraph is not None else orig
+        pts = [Vector(c) for c in ev.bound_box]
         mesh = orig.data
         base_empty = mesh is None or len(mesh.vertices) == 0
         if base_empty and all(p.length_squared == 0.0 for p in pts):
             continue
         lo, hi = _min_max(pts)
-        mw = ob.matrix_world
-        entries.append((ob, lo, hi, [mw @ c for c in _box_corners(lo, hi)]))
+        mw = ev.matrix_world
+        entries.append(SimpleNamespace(
+            orig=orig, ev=ev, lo=lo, hi=hi,
+            corners=[mw @ c for c in _box_corners(lo, hi)],
+        ))
     return entries
 
 
-def compute_boxes(objs, depsgraph=None, follow_rotation=True):
-    """Boxes for ``objs`` as a namespace, or None when nothing counts."""
-    entries = _object_entries(objs, depsgraph)
+def world_bounds(objs, depsgraph=None):
+    """World-axis-aligned bounds of ``objs`` as (min, max, used_count) or None."""
+    entries = _entries(objs, depsgraph)
     if not entries:
         return None
+    lo, hi = _min_max([c for e in entries for c in e.corners])
+    return lo, hi, len(entries)
 
-    if len(entries) == 1 and follow_rotation:
-        ob, lo, hi, world = entries[0]
-        _loc, rot, scale = ob.matrix_world.decompose()
-        size = hi - lo
+
+def object_local_dims(ob, depsgraph=None):
+    """Size of one object's local box along its own axes (times world scale)."""
+    ev = ob.evaluated_get(depsgraph) if depsgraph is not None else ob
+    lo, hi = _min_max([Vector(c) for c in ev.bound_box])
+    scale = ev.matrix_world.to_scale()
+    size = hi - lo
+    return tuple(size[i] * abs(scale[i]) for i in range(3))
+
+
+def compute_boxes(objs, depsgraph=None, follow_rotation=True,
+                  follow_last_rotation=False, reference=None):
+    """Boxes for ``objs`` as a namespace, or None when nothing counts."""
+    entries = _entries(objs, depsgraph)
+    if not entries:
+        return None
+    items = [(e.orig.name, e.orig.session_uid) for e in entries]
+
+    if len(entries) == 1:
+        e = entries[0]
+        if follow_rotation:
+            _loc, rot, scale = e.ev.matrix_world.decompose()
+            size = e.hi - e.lo
+            return SimpleNamespace(
+                mode='SINGLE', oriented=True, count=1,
+                dims=tuple(size[i] * abs(scale[i]) for i in range(3)),
+                corners=e.corners, obj_boxes=[],
+                center=(e.corners[0] + e.corners[7]) * 0.5,
+                frame=rot.to_matrix().to_4x4(),
+                items=items, reference=e.orig.name,
+            )
+        lo, hi = _min_max(e.corners)
         return SimpleNamespace(
-            mode='SINGLE',
-            oriented=True,
-            count=1,
-            dims=tuple(size[i] * abs(scale[i]) for i in range(3)),
-            corners=world,
-            obj_boxes=[],
-            center=(world[0] + world[7]) * 0.5,
-            frame=rot.to_matrix().to_4x4(),
+            mode='SINGLE', oriented=False, count=1,
+            dims=tuple(hi[i] - lo[i] for i in range(3)),
+            corners=_box_corners(lo, hi), obj_boxes=[],
+            center=(lo + hi) * 0.5, frame=Matrix.Identity(4),
+            items=items, reference=e.orig.name,
         )
 
-    lo, hi = _min_max([c for entry in entries for c in entry[3]])
+    ref_entry = entries[-1]
+    if reference is not None:
+        for e in entries:
+            if e.orig == reference:
+                ref_entry = e
+                break
+    frame = Matrix.Identity(4)
+    oriented = False
+    if follow_last_rotation:
+        frame = ref_entry.ev.matrix_world.decompose()[1].to_matrix().to_4x4()
+        oriented = True
+    inverse = frame.inverted_safe()
+    lo, hi = _min_max([inverse @ c for e in entries for c in e.corners])
     return SimpleNamespace(
-        mode='SINGLE' if len(entries) == 1 else 'MULTI',
-        oriented=False,
-        count=len(entries),
+        mode='MULTI', oriented=oriented, count=len(entries),
         dims=tuple(hi[i] - lo[i] for i in range(3)),
-        corners=_box_corners(lo, hi),
-        obj_boxes=[entry[3] for entry in entries[:MAX_OBJECT_BOXES]],
-        center=(lo + hi) * 0.5,
-        frame=Matrix.Identity(4),
+        corners=[frame @ c for c in _box_corners(lo, hi)],
+        obj_boxes=[e.corners for e in entries[:MAX_OBJECT_BOXES]],
+        center=frame @ ((lo + hi) * 0.5), frame=frame,
+        items=items, reference=ref_entry.orig.name,
     )
 
 
-def _follow_rotation(context):
+def _settings(context):
+    """(follow_rotation, follow_last_rotation) with safe defaults."""
     try:
-        return bool(context.window_manager.cbb.follow_rotation)
+        s = context.window_manager.cbb
+        return s.follow_rotation, s.follow_last_rotation
     except AttributeError:
-        return True
+        return True, False
 
 
 def update_cache(context):
     """Recompute the cached boxes. Returns True when something changed."""
     st = state
     try:
+        follow, follow_last = _settings(context)
         objs = selected_meshes(context)
-        res = (
-            compute_boxes(objs, context.evaluated_depsgraph_get(), _follow_rotation(context))
-            if objs else None
-        )
+        res = None
+        if objs:
+            res = compute_boxes(
+                objs, context.evaluated_depsgraph_get(), follow, follow_last,
+                reference_object(context, objs),
+            )
     except (AttributeError, RuntimeError, ReferenceError):
         return False
 
     signature = None
     if res is not None:
         signature = (
-            res.mode,
-            res.oriented,
-            res.count,
-            res.dims,
+            res.mode, res.oriented, res.count, res.dims, tuple(res.items), res.reference,
             tuple(tuple(c) for c in res.corners),
             tuple(tuple(tuple(c) for c in box) for box in res.obj_boxes),
         )
@@ -208,6 +253,8 @@ def update_cache(context):
         st.mode = 'NONE'
         st.oriented = False
         st.count = 0
+        st.items = []
+        st.reference = ""
         st.dims = (0.0, 0.0, 0.0)
         st.corners = []
         st.obj_boxes = []
@@ -220,6 +267,8 @@ def update_cache(context):
         st.mode = res.mode
         st.oriented = res.oriented
         st.count = res.count
+        st.items = res.items
+        st.reference = res.reference
         st.dims = res.dims
         st.corners = res.corners
         st.obj_boxes = res.obj_boxes
@@ -249,17 +298,15 @@ def tag_redraw():
 
 def resolve_pivot(context, objs, mode):
     """World-space pivot for ``mode``. Returns (pivot, notice)."""
-    notice = ""
     if mode == 'CURSOR':
-        return context.scene.cursor.location.copy(), notice
+        return context.scene.cursor.location.copy(), ""
     if mode == 'ORIGIN':
-        return Vector((0.0, 0.0, 0.0)), notice
+        return Vector((0.0, 0.0, 0.0)), ""
     if mode == 'ACTIVE':
-        active = context.view_layer.objects.active
-        if active is not None and active in objs:
-            return active.matrix_world.translation.copy(), notice
-        notice = "Active object is not a selected mesh; used Median Point."
-    return state.center.copy(), notice
+        ref = reference_object(context, objs)
+        if ref is not None:
+            return ref.matrix_world.translation.copy(), ""
+    return state.center.copy(), ""
 
 
 def _unsupported(objs, frozen):
@@ -287,18 +334,71 @@ def _assign_basis(ob, basis):
         ob.rotation_euler = euler
 
 
+def _write_transforms(new_world, frozen_old):
+    """Give every object in ``new_world`` its new world matrix.
+
+    Objects in ``frozen_old`` (children that must not move) get their local
+    transform recomputed so their old world matrix is kept. Parents are resolved
+    with their *new* world matrix.
+    """
+    for ob in list(new_world) + list(frozen_old):
+        target = new_world[ob] if ob in new_world else frozen_old[ob]
+        parent = ob.parent
+        if parent is None:
+            basis = target
+        else:
+            parent_world = new_world.get(parent)
+            if parent_world is None:
+                parent_world = parent.matrix_world
+            basis = (parent_world @ ob.matrix_parent_inverse).inverted_safe() @ target
+        _assign_basis(ob, basis)
+
+
+def _compute_factors(old, new_dims, mode):
+    """Scale factors from old -> new dimensions: (factors, message).
+
+    (None, "") means nothing changed, (None, text) means rejected.
+    """
+    if any(not math.isfinite(v) for v in new_dims):
+        return None, MSG_NOT_POSITIVE
+    changed = [
+        i for i in range(3)
+        if abs(new_dims[i] - old[i]) > max(1e-9, 1e-7 * abs(old[i]))
+    ]
+    if not changed:
+        return None, ""
+    for i in changed:
+        if new_dims[i] <= 0.0:
+            return None, MSG_NOT_POSITIVE
+        if old[i] <= MIN_DIMENSION:
+            return None, MSG_ZERO_AXIS
+    if mode == 'PROPORTIONAL':
+        axis = changed[0]
+        return [new_dims[axis] / old[axis]] * 3, ""
+    factors = [1.0, 1.0, 1.0]
+    for i in changed:
+        factors[i] = new_dims[i] / old[i]
+    return factors, ""
+
+
+def _check_approx(got_dims, expected):
+    for got, want in zip(got_dims, expected):
+        if abs(got - want) > 1e-4 * max(1.0, abs(want)):
+            return MSG_APPROX
+    return ""
+
+
 def apply_resize(context, factors, pivot_mode):
     """Scale the selected meshes by ``factors`` around the pivot.
 
-    The factors act along ``state.frame``: the object's own axes in SINGLE mode
-    (exact for any rotation) or the world axes in MULTI mode.
+    The factors act along ``state.frame``: the object's own axes (single),
+    the reference object's axes (multi, follow last selection) or the world axes.
 
         M_new = T(p) . F . S(f) . F^-1 . T(-p) . M_old
 
-    converted back to local space with the (new) parent matrix. Selected
-    children of selected parents are handled by their own world matrix, so
-    nothing is scaled twice. Unselected children of selected objects keep their
-    world transform. Returns (ok, message).
+    Selected children of selected parents are handled by their own world matrix,
+    so nothing is scaled twice. Unselected children of selected objects keep
+    their world transform. Returns (ok, message).
     """
     objs = selected_meshes(context)
     if not objs:
@@ -311,7 +411,6 @@ def apply_resize(context, factors, pivot_mode):
         for child in ob.children:
             if child not in selected:
                 frozen.append(child)
-                old_world[child] = child.matrix_world.copy()
 
     if _unsupported(objs, frozen):
         return False, MSG_UNSUPPORTED
@@ -327,35 +426,19 @@ def apply_resize(context, factors, pivot_mode):
         @ Matrix.Translation(-pivot)
     )
     new_world = {ob: m_resize @ old_world[ob] for ob in objs}
-
-    for ob in objs + frozen:
-        target = new_world.get(ob, old_world[ob])
-        parent = ob.parent
-        if parent is None:
-            basis = target
-        else:
-            parent_world = new_world.get(parent)
-            if parent_world is None:
-                parent_world = parent.matrix_world
-            basis = (parent_world @ ob.matrix_parent_inverse).inverted_safe() @ target
-        _assign_basis(ob, basis)
+    frozen_old = {child: child.matrix_world.copy() for child in frozen}
+    _write_transforms(new_world, frozen_old)
 
     context.view_layer.update()
     update_cache(context)
-
     if not notice and state.valid:
-        for got, want in zip(state.dims, expected):
-            if abs(got - want) > 1e-4 * max(1.0, abs(want)):
-                notice = MSG_APPROX
-                break
+        notice = _check_approx(state.dims, expected)
     return True, notice
 
 
 def resize_to(context, new_dims, mode, pivot_mode):
     """Resize the selection so its box dimensions become ``new_dims``.
 
-    ``new_dims`` is the full XYZ triple coming from the property; the axis (or
-    axes) that differ from the cached dimensions are the edited ones.
     Returns (ok, message).
     """
     if context.mode != 'OBJECT':
@@ -363,32 +446,36 @@ def resize_to(context, new_dims, mode, pivot_mode):
     update_cache(context)
     if not state.valid:
         return False, MSG_NO_MESH
-
-    if any(not math.isfinite(v) for v in new_dims):
-        return False, MSG_NOT_POSITIVE
-
-    old = state.dims
-    changed = [
-        i for i in range(3)
-        if abs(new_dims[i] - old[i]) > max(1e-9, 1e-7 * abs(old[i]))
-    ]
-    if not changed:
-        return True, ""
-
-    for i in changed:
-        value = new_dims[i]
-        if value <= 0.0:
-            return False, MSG_NOT_POSITIVE
-        if old[i] <= MIN_DIMENSION:
-            return False, MSG_ZERO_AXIS
-
-    factors = [1.0, 1.0, 1.0]
-    if mode == 'PROPORTIONAL':
-        axis = changed[0]
-        factor = new_dims[axis] / old[axis]
-        factors = [factor] * 3
-    else:
-        for i in changed:
-            factors[i] = new_dims[i] / old[i]
-
+    factors, message = _compute_factors(state.dims, new_dims, mode)
+    if factors is None:
+        return message == "", message
     return apply_resize(context, factors, pivot_mode)
+
+
+def resize_object(context, ob, new_dims, mode):
+    """Resize ONE object along its own axes around its own origin.
+
+    Other selected objects do not move; children of ``ob`` keep their world
+    transform. Returns (ok, message).
+    """
+    if context.mode != 'OBJECT':
+        return False, MSG_NOT_OBJECT_MODE
+    depsgraph = context.evaluated_depsgraph_get()
+    old = object_local_dims(ob, depsgraph)
+    factors, message = _compute_factors(old, new_dims, mode)
+    if factors is None:
+        return message == "", message
+
+    frozen = list(ob.children)
+    if _unsupported([ob], frozen):
+        return False, MSG_UNSUPPORTED
+
+    old_world = ob.matrix_world.copy()
+    scale = Matrix.Diagonal(Vector((factors[0], factors[1], factors[2], 1.0)))
+    frozen_old = {child: child.matrix_world.copy() for child in frozen}
+    _write_transforms({ob: old_world @ scale}, frozen_old)
+
+    context.view_layer.update()
+    update_cache(context)
+    expected = tuple(old[i] * factors[i] for i in range(3))
+    return True, _check_approx(object_local_dims(ob, context.evaluated_depsgraph_get()), expected)

@@ -10,11 +10,20 @@ import bpy
 
 from . import core
 
+MAX_LIST_ROWS = 100
+
 
 def _wrapped_label(layout, text, icon='NONE', width=34):
     col = layout.column(align=True)
     for i, line in enumerate(textwrap.wrap(text, width)):
         col.label(text=line, icon=icon if i == 0 else 'NONE')
+
+
+def _property_split_column(layout):
+    col = layout.column(align=True)
+    col.use_property_split = True
+    col.use_property_decorate = False
+    return col
 
 
 class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
@@ -29,42 +38,104 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
         layout = self.layout
         settings = context.window_manager.cbb
         st = core.state
-        valid = st.valid
 
-        if valid:
-            layout.label(text="Selected Objects:  %d" % st.count)
-            layout.label(text="Box: Local (follows the object)" if st.oriented else "Box: Global (world axes)")
-            if st.count == 1:
-                layout.prop(settings, "follow_rotation")
+        self._draw_selection(layout, st)
+        self._draw_overlay(layout, settings, st)
+        self._draw_dimensions(layout, context, settings, st)
+        self._draw_transform_settings(layout, settings)
+        if st.valid and st.count >= 2:
+            self._draw_advanced(layout, settings, st)
+
+    # -- sections ---------------------------------------------------------
+
+    def _draw_selection(self, layout, st):
+        box = layout.box()
+        if not st.valid:
+            box.label(text=core.MSG_NO_MESH, icon='INFO')
+        elif st.count == 1:
+            box.label(text="Selected: 1 Mesh (%s)" % st.items[0][0], icon='MESH_CUBE')
         else:
-            layout.label(text=core.MSG_NO_MESH, icon='INFO')
+            box.label(text="Selected: %d Meshes" % st.count, icon='MESH_CUBE')
 
+    def _draw_overlay(self, layout, settings, st):
         layout.separator(factor=0.5)
-        layout.label(text="Viewport Overlay")
-        layout.prop(settings, "show_overlay")
-
-        layout.separator(factor=0.5)
-        layout.label(text="Dimensions (Local)" if st.oriented else "Dimensions (Global)")
         col = layout.column(align=True)
-        col.use_property_split = True
-        col.use_property_decorate = False
-        col.enabled = valid
+        col.label(text="Viewport Overlay")
+        col.prop(settings, "show_overlay")
+        if st.valid and st.count == 1:
+            col.prop(settings, "follow_rotation")
+
+    def _draw_dimensions(self, layout, context, settings, st):
+        layout.separator(factor=0.5)
+        layout.label(text="Global Dimensions" if st.count >= 2 else "Dimensions")
+        box = layout.box()
+        col = _property_split_column(box)
+        col.enabled = st.valid
         for index, axis in enumerate("XYZ"):
             col.prop(context.scene, "cbb_dimensions", index=index, text=axis)
 
-        if valid and st.obj_boxes and settings.show_overlay:
-            _wrapped_label(layout, "Thin blue boxes show each object's local box. Only the global box is edited.",
-                           icon='INFO')
-
+        if st.valid:
+            if not st.oriented:
+                axes = "world"
+            elif st.mode == 'SINGLE':
+                axes = "object (local)"
+            else:
+                axes = "active object"
+            row = box.row()
+            row.active = False
+            row.label(text="Axes: %s" % axes)
+            if st.obj_boxes and settings.show_overlay:
+                _wrapped_label(
+                    box, "Thin blue boxes mark each object. Only the global box is edited.",
+                    icon='INFO',
+                )
         if st.message:
-            _wrapped_label(layout, st.message, icon='ERROR')
+            _wrapped_label(box, st.message, icon='ERROR')
 
+    def _draw_transform_settings(self, layout, settings):
         layout.separator(factor=0.5)
-        layout.label(text="Resize Mode")
-        layout.row().prop(settings, "resize_mode", expand=True)
+        layout.label(text="Transform Settings")
+        box = layout.box()
+        col = _property_split_column(box)
+        col.prop(settings, "resize_mode", text="Mode", expand=True)
+        col.prop(settings, "resize_pivot", text="Pivot")
 
-        layout.label(text="Resize Pivot")
-        layout.prop(settings, "resize_pivot", text="")
+    def _draw_advanced(self, layout, settings, st):
+        layout.separator(factor=0.5)
+        box = layout.box()
+        box.prop(
+            settings, "show_advanced", text="Advanced", emboss=False,
+            icon='TRIA_DOWN' if settings.show_advanced else 'TRIA_RIGHT',
+        )
+        if not settings.show_advanced:
+            return
+
+        box.prop(settings, "follow_last_rotation")
+        box.separator(factor=0.5)
+        box.label(text="Selected Objects (%d)" % len(st.items))
+
+        shown = 0
+        for name, uid in st.items:
+            if shown >= MAX_LIST_ROWS:
+                break
+            ob = bpy.data.objects.get(name)
+            if ob is None:
+                continue
+            shown += 1
+            expanded = uid in core.expanded_uids
+            row_box = box.box()
+            label = ob.name if ob.data is None else "%s (%s)" % (ob.name, ob.data.name)
+            op = row_box.operator(
+                "cbb.toggle_object_row", text=label, emboss=False,
+                icon='TRIA_DOWN' if expanded else 'TRIA_RIGHT',
+            )
+            op.uid = uid
+            if expanded:
+                col = _property_split_column(row_box)
+                for index, axis in enumerate("XYZ"):
+                    col.prop(ob, "cbb_dimensions", index=index, text=axis)
+        if len(st.items) > shown:
+            box.label(text="... and %d more" % (len(st.items) - shown))
 
 
 classes = (VIEW3D_PT_combined_bounding_box,)

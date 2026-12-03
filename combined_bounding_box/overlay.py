@@ -2,10 +2,10 @@
 
 The draw callbacks only read the cached boxes in ``core.state``.
 
-* Main box (orange, thick): the editable box. SINGLE mode = the object's local
-  box (rotates with it); MULTI mode = global box aligned with the world axes.
-* Marker boxes (light blue, thin): MULTI mode only, one local box per selected
-  object. Display only; they are never edited.
+* Main box (orange, thick): the editable box (object-aligned or world-aligned
+  for a single mesh, the global box for a multi selection).
+* Marker boxes (light blue, thin, lower opacity): multi selection only, one
+  local box per selected object, without labels. Display only.
 """
 
 import blf
@@ -19,7 +19,7 @@ from . import core
 
 MAIN_COLOR = (1.0, 0.65, 0.12, 1.0)
 MAIN_WIDTH = 1.8
-MARKER_COLOR = (0.45, 0.85, 1.0, 1.0)
+MARKER_COLOR = (0.45, 0.85, 1.0, 0.65)
 MARKER_WIDTH = 1.0
 AXIS_COLORS = (
     (0.96, 0.36, 0.42, 1.0),
@@ -106,7 +106,7 @@ def _draw_lines(shader, batch, color, width):
     shader.uniform_float("lineWidth", width)
     # Faint pass shows the hidden part, bright pass is depth tested.
     gpu.state.depth_test_set('NONE')
-    shader.uniform_float("color", (color[0], color[1], color[2], 0.3))
+    shader.uniform_float("color", (color[0], color[1], color[2], color[3] * 0.3))
     batch.draw(shader)
     gpu.state.depth_test_set('LESS_EQUAL')
     shader.uniform_float("color", color)

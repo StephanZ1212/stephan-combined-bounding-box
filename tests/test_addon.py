@@ -77,6 +77,7 @@ def dims():
 # A: single cube, independent
 reset_scene()
 check("DEF defaults independent + active pivot", settings().resize_mode == "INDEPENDENT" and settings().resize_pivot == "ACTIVE", (settings().resize_mode, settings().resize_pivot))
+check("DEF v0.2.0 defaults", settings().follow_rotation and not settings().follow_last_rotation and not settings().show_advanced and settings().show_overlay)
 c = cube()
 select(c)
 check("A1 dims read", near(dims(), (2, 2, 2)), dims())
@@ -300,8 +301,8 @@ reset_scene()
 c = cube(); c.rotation_euler = (0, 0, math.radians(45)); bpy.context.view_layer.update(); select(c)
 check("Q1 default follows rotation", settings().follow_rotation and core.state.oriented and near(dims(), (2, 2, 2)), dims())
 settings().follow_rotation = False
-check("Q2 off -> world-aligned box + 1 marker",
-      (not core.state.oriented) and core.state.mode == 'SINGLE' and near(dims(), (s2, s2, 2)) and len(core.state.obj_boxes) == 1,
+check("Q2 off -> world-aligned box, no marker (single selection)",
+      (not core.state.oriented) and core.state.mode == 'SINGLE' and near(dims(), (s2, s2, 2)) and len(core.state.obj_boxes) == 0,
       (core.state.oriented, dims(), len(core.state.obj_boxes)))
 check("Q3 box axis aligned", len({round(p.x, 5) for p in core.state.corners}) == 2)
 settings().resize_mode = 'PROPORTIONAL'
@@ -309,6 +310,171 @@ d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
 check("Q4 resize the world-aligned box of one object", near(dims(), tuple(v * 2 for v in d0)) and near(c.scale, (2, 2, 2)), (dims(), tuple(c.scale)))
 settings().follow_rotation = True
 check("Q5 toggle on again -> local box", core.state.oriented and near(dims(), (4, 4, 4)), dims())
+
+# R: v0.2.0 - selection info, follow last selection rotation, per-object editing
+reset_scene()
+c = cube(); select(c)
+check("R1 single selection info", core.state.count == 1 and core.state.items[0][0] == c.name, core.state.items)
+check("R2 no selection info", (select(), not core.state.valid and core.state.items == [])[1])
+
+reset_scene()
+a = cube((0, 0, 0)); b = cube((5, 0, 0)); b.rotation_euler = (0, 0, math.radians(45))
+bpy.context.view_layer.update(); select(a, b)      # b is active / last selected
+check("R3 multi list has both objects", {n for n, _ in core.state.items} == {a.name, b.name}, core.state.items)
+check("R4 follow last rotation defaults off (world box)", not core.state.oriented and near(dims(), world_dims([a, b])))
+settings().follow_last_rotation = True
+r2 = math.sqrt(2); k = 5 * math.cos(math.radians(45))
+exp = (k + 1 + r2, k + 1 + r2, 2)
+check("R5 follow last rotation -> box aligned with active object", core.state.oriented and near(dims(), exp), (dims(), exp))
+check("R6 aligned box is rotated in the world", len({round(p.x, 5) for p in core.state.corners}) > 2)
+check("R7 markers still present", len(core.state.obj_boxes) == 2)
+settings().resize_mode = 'PROPORTIONAL'; settings().resize_pivot = 'MEDIAN'
+d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
+check("R8 resize along the aligned frame", near(dims(), tuple(v * 2 for v in d0)) and core.state.message == "", (dims(), core.state.message))
+settings().follow_last_rotation = False
+check("R9 toggle off -> back to world box", not core.state.oriented)
+
+# reference object falls back to the last selected mesh when the active one is not selected
+reset_scene()
+a = cube((0, 0, 0)); b = cube((5, 0, 0)); other = cube((9, 9, 9))
+select(a, b)
+bpy.context.view_layer.objects.active = other
+ref = core.reference_object(bpy.context, core.selected_meshes(bpy.context))
+check("R10 reference falls back to a selected mesh", ref is not None and ref.name in (a.name, b.name), ref)
+
+# per-object editing
+reset_scene()
+a = cube((0, 0, 0)); b = cube((5, 0, 0)); select(a, b)
+settings().resize_mode = 'INDEPENDENT'
+check("S1 object dims readable", near(tuple(b.cbb_dimensions), (2, 2, 2)), tuple(b.cbb_dimensions))
+before_a = (tuple(a.location), tuple(a.scale)); loc_b = tuple(b.location)
+b.cbb_dimensions = (4, 2, 2); bpy.context.view_layer.update()
+check("S2 only that object scales, around its own origin",
+      near(b.scale, (2, 1, 1)) and near(b.location, loc_b) and before_a == (tuple(a.location), tuple(a.scale)),
+      (tuple(b.scale), tuple(b.location)))
+check("S3 global box follows", near(dims(), (8, 2, 2)), dims())
+settings().resize_mode = 'PROPORTIONAL'
+b.cbb_dimensions = (8, 4, 4); bpy.context.view_layer.update()
+check("S4 proportional per object (x 4 -> 8 doubles every axis)", near(b.scale, (4, 2, 2)) and near(tuple(b.cbb_dimensions), (8, 4, 4)), (tuple(b.scale), tuple(b.cbb_dimensions)))
+
+reset_scene()
+a = cube((0, 0, 0)); b = cube((5, 0, 0)); b.rotation_euler = (0, 0, math.radians(45)); bpy.context.view_layer.update()
+select(a, b); settings().resize_mode = 'INDEPENDENT'
+b.cbb_dimensions = (4, 2, 2); bpy.context.view_layer.update()
+check("S5 rotated object edited along its own axes (exact)",
+      near(b.scale, (2, 1, 1)) and abs(b.rotation_euler.z - math.radians(45)) < 1e-4 and core.state.message == "",
+      (tuple(b.scale), b.rotation_euler.z, core.state.message))
+
+reset_scene()
+b = cube((5, 0, 0)); child = cube((8, 0, 0)); child.parent = b; child.matrix_parent_inverse = b.matrix_world.inverted()
+a = cube((0, 0, 0)); bpy.context.view_layer.update()
+child_world = child.matrix_world.copy(); select(a, b); settings().resize_mode = 'INDEPENDENT'
+b.cbb_dimensions = (4, 2, 2); bpy.context.view_layer.update()
+check("S6 children of the edited object keep their world transform",
+      all(abs(x - y) < 1e-4 for r1, r2_ in zip(child_world, child.matrix_world) for x, y in zip(r1, r2_)))
+
+reset_scene()
+bpy.ops.mesh.primitive_plane_add(size=2); pl = bpy.context.active_object
+a = cube((5, 0, 0)); select(pl, a); settings().resize_mode = 'INDEPENDENT'
+pl.cbb_dimensions = (2, 2, 3); bpy.context.view_layer.update()
+check("S7 flat axis rejected per object", core.state.message == core.MSG_ZERO_AXIS and near(pl.scale, (1, 1, 1)), core.state.message)
+pl.cbb_dimensions = (float('nan'), 2, 0)
+check("S8 NaN rejected per object", core.state.message == core.MSG_NOT_POSITIVE, core.state.message)
+
+reset_scene()
+a = cube((0, 0, 0)); b = cube((5, 0, 0)); select(a, b)
+core.expanded_uids.clear()
+check("S9 rows collapsed by default", len(core.expanded_uids) == 0)
+bpy.ops.cbb.toggle_object_row(uid=core.state.items[0][1])
+check("S10 toggle row expands", core.state.items[0][1] in core.expanded_uids)
+bpy.ops.cbb.toggle_object_row(uid=core.state.items[0][1])
+check("S11 toggle row collapses", core.state.items[0][1] not in core.expanded_uids)
+
+# U: panel draw code against a recording layout (validates property names / indices)
+import types
+from combined_bounding_box import ui as cbb_ui
+
+
+class _Rec:
+    def __init__(self, log):
+        self._log = log
+
+    def __setattr__(self, key, value):
+        object.__setattr__(self, key, value)
+
+    def label(self, text="", icon='NONE', **kw):
+        self._log.append(("label", text))
+
+    def prop(self, data, prop, index=-1, text=None, **kw):
+        value = getattr(data, prop)          # raises when the property does not exist
+        if index >= 0:
+            value[index]
+        self._log.append(("prop", prop, text))
+
+    def operator(self, idname, text="", **kw):
+        assert idname == "cbb.toggle_object_row"
+        self._log.append(("operator", text))
+        return types.SimpleNamespace(uid=0)
+
+    def separator(self, **kw):
+        pass
+
+    def box(self):
+        return _Rec(self._log)
+
+    def column(self, **kw):
+        return _Rec(self._log)
+
+    def row(self, **kw):
+        return _Rec(self._log)
+
+
+def draw_panel():
+    log = []
+    fake = types.SimpleNamespace(layout=_Rec(log))
+    cls = cbb_ui.VIEW3D_PT_combined_bounding_box
+    for name in dir(cls):
+        if name.startswith("_draw_"):
+            setattr(fake, name, types.MethodType(getattr(cls, name), fake))
+    cls.draw(fake, bpy.context)
+    return log
+
+
+def texts(log):
+    return [e[1] for e in log if e[0] in ("label", "operator")]
+
+
+reset_scene(); cube(); select()
+log = draw_panel()
+check("U1 draws with no selection", any("No Mesh Object Selected" in x for x in texts(log)), texts(log))
+
+reset_scene(); c = cube(); select(c)
+log = draw_panel()
+check("U2 single selection header + follow toggle",
+      any(x == "Selected: 1 Mesh (%s)" % c.name for x in texts(log)) and ("prop", "follow_rotation", None) in log
+      and not any(e[0] == "operator" for e in log), texts(log))
+
+reset_scene(); a = cube(); b = cube((5, 0, 0)); select(a, b)
+settings().show_advanced = False
+log = draw_panel()
+check("U3 multi header, Advanced collapsed (no rows)",
+      any(x == "Selected: 2 Meshes" for x in texts(log)) and ("prop", "show_advanced", "Advanced") in log
+      and ("prop", "follow_last_rotation", None) not in log and not any(e[0] == "operator" for e in log), texts(log))
+settings().show_advanced = True
+core.expanded_uids.clear()
+log = draw_panel()
+check("U4 Advanced open: toggle + one row per object, rows collapsed",
+      ("prop", "follow_last_rotation", None) in log and sum(1 for e in log if e[0] == "operator") == 2
+      and sum(1 for e in log if e[:2] == ("prop", "cbb_dimensions")) == 3,  # only the 3 global fields
+      [e for e in log if e[0] != "label"])
+core.expanded_uids.add(core.state.items[0][1])
+log = draw_panel()
+check("U5 expanded row shows its X/Y/Z editors",
+      sum(1 for e in log if e[:2] == ("prop", "cbb_dimensions")) == 6)
+core.expanded_uids.clear()
+core.state.message = "test message"
+log = draw_panel()
+check("U6 message shown", any("test message" in x for x in texts(log)))
 
 # K: modifiers are included in the bounds
 reset_scene()
