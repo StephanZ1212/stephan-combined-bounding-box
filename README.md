@@ -12,12 +12,12 @@ Blender add-on that reads and resizes the **bounding box of the selected mesh ob
 |---|---|---|---|
 | **One mesh**, *Follow Object Rotation* on (default) | The object's **local box**; it rotates with the object | Along the object's own axes (like Blender's *Dimensions*) | none |
 | **One mesh**, *Follow Object Rotation* off | The object's **world-aligned box** | Along world X/Y/Z | none |
-| **Several meshes** (default) | The **global box**, aligned with the world axes | Along world X/Y/Z | A thin **local marker box per object** (follows each object's rotation, no labels). Display only |
+| **Several meshes** (default) | The **global box**, aligned with the world axes | Along world X/Y/Z | A thin **marker box per object** (world-aligned by default, optionally follows each object's rotation; no labels). Display only |
 | **Several meshes**, *Follow Last Selection Rotation* on | The global box aligned with the **active / last selected** object | Along that object's axes | same markers |
 
 Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and animation are included.
 
-## Panel (v0.2.0)
+## Panel
 
 - **Selection header**: `Selected: 1 Mesh (Name)`, `Selected: N Meshes` or `No Mesh Object Selected`.
 - **Viewport Overlay**: *Show Bounding Box & Dimensions*, and *Follow Object Rotation* (single selection).
@@ -25,10 +25,12 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 - **Transform Settings**: *Mode* (Independent default / Proportional) and *Pivot* (Active Object Origin default / Median Point / 3D Cursor / World Origin).
 - **Advanced** (only with 2+ meshes, collapsed by default):
   - *Follow Last Selection Rotation* (default off).
+  - *Marker Boxes Follow Object Rotation* (default off): orient each object's thin marker box with that object's rotation instead of the world axes.
   - *Selected Objects*: one collapsible row per object (`Object (Mesh data)`). Expand a row to edit that object's own X/Y/Z. Only that object scales (along its own axes, around its own origin, respecting the Mode); its children and the other selected objects stay put, and the global box updates.
 
 ## Features
 
+- Units follow *Scene > Units*: fields and overlay labels use the same unit (all cm when the Length unit is Centimeters, all m for Meters, etc.; Adaptive lets Blender choose).
 - Live box and dimensions, no refresh button; selection, transforms, modifiers, keyframes, playback and scrubbing all update it.
 - Relative positions are preserved, scale is not applied destructively, unselected objects are untouched.
 - Undo (`Ctrl+Z`): global and per-object edits are normal undo steps (a drag is one step). Overlay / mode / pivot / drawer toggles do not touch the undo history.
@@ -40,7 +42,7 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 python build_zip.py
 ```
 
-Then in Blender: *Edit > Preferences > Add-ons > Install from Disk...* and pick `dist/combined_bounding_box_v0.2.0.zip`.
+Then in Blender: *Edit > Preferences > Add-ons > Install from Disk...* and pick `dist/combined_bounding_box_v0.2.1.zip`.
 
 ## Tests
 
@@ -48,7 +50,7 @@ Then in Blender: *Edit > Preferences > Add-ons > Install from Disk...* and pick 
 blender -b --factory-startup --python tests/test_addon.py
 ```
 
-## Known limitations (v0.2.0, pre-release)
+## Known limitations (v0.2.1, pre-release)
 
 - Objects with active constraints, or parented with a non-Object parent type (bone, vertex...), are rejected with a warning.
 - Multi selection scales the global box along its axes. Non-uniform scaling of objects that are rotated differently from those axes introduces shear that Blender cannot store in loc/rot/scale, so the result is approximate (the add-on warns). Single selection and per-object edits are exact for any rotation.
@@ -56,7 +58,6 @@ blender -b --factory-startup --python tests/test_addon.py
 - At most 256 marker boxes are drawn and 100 rows are listed in Advanced.
 - Which rows are expanded in Advanced is session state (not saved in the .blend).
 - Resizing a property that has keyframes is overwritten again by its F-curve on the next frame change.
-- Overlay labels use adaptive units; a fixed *Length* unit in Scene properties is not forced in the labels.
 - Blender cannot inject controls into the built-in Transform panel, so this is a separate panel placed directly below it.
 
 ## License

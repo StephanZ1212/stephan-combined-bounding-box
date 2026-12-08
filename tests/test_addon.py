@@ -78,6 +78,7 @@ def dims():
 reset_scene()
 check("DEF defaults independent + active pivot", settings().resize_mode == "INDEPENDENT" and settings().resize_pivot == "ACTIVE", (settings().resize_mode, settings().resize_pivot))
 check("DEF v0.2.0 defaults", settings().follow_rotation and not settings().follow_last_rotation and not settings().show_advanced and settings().show_overlay)
+check("DEF markers do not follow rotation by default", not settings().marker_follow_rotation)
 c = cube()
 select(c)
 check("A1 dims read", near(dims(), (2, 2, 2)), dims())
@@ -236,10 +237,14 @@ check("N2 global dims = world AABB", near(dims(), world_dims([a, b])), dims())
 check("N3 global box axis aligned",
       len({round(p.x, 5) for p in core.state.corners}) == 2 and len({round(p.y, 5) for p in core.state.corners}) == 2
       and len({round(p.z, 5) for p in core.state.corners}) == 2)
-check("N4 marker box of rotated object is rotated",
-      any(len({round(p.x, 5) for p in box}) > 2 for box in core.state.obj_boxes))
-check("N5 marker box of unrotated object is aligned",
-      any(len({round(p.x, 5) for p in box}) == 2 for box in core.state.obj_boxes))
+check("N4 marker boxes are world-aligned by default",
+      len(core.state.obj_boxes) == 2 and all(len({round(p.x, 5) for p in box}) == 2 for box in core.state.obj_boxes))
+settings().marker_follow_rotation = True
+check("N5 marker boxes follow object rotation when enabled",
+      any(len({round(p.x, 5) for p in box}) > 2 for box in core.state.obj_boxes)
+      and any(len({round(p.x, 5) for p in box}) == 2 for box in core.state.obj_boxes))
+check("N5b toggling markers does not change the global box", near(dims(), world_dims([a, b])), dims())
+settings().marker_follow_rotation = False
 settings().resize_mode = 'PROPORTIONAL'; settings().resize_pivot = 'MEDIAN'
 d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
 check("N6 resizing global box", near(dims(), tuple(v * 2 for v in d0)), dims())
@@ -475,6 +480,48 @@ core.expanded_uids.clear()
 core.state.message = "test message"
 log = draw_panel()
 check("U6 message shown", any("test message" in x for x in texts(log)))
+
+# U7: marker toggle is drawn inside Advanced
+reset_scene(); a = cube(); b = cube((5, 0, 0)); select(a, b)
+settings().show_advanced = True
+log = draw_panel()
+check("U7 Advanced shows the marker rotation toggle", ("prop", "marker_follow_rotation", None) in log)
+settings().show_advanced = False
+log = draw_panel()
+check("U8 toggle hidden while Advanced is collapsed", ("prop", "marker_follow_rotation", None) not in log)
+
+# T: displayed units follow Scene > Units
+from combined_bounding_box import overlay as cbb_overlay
+reset_scene()
+sc = bpy.context.scene
+us = sc.unit_settings
+us.system = 'METRIC'; us.scale_length = 1.0
+fmt = lambda v: cbb_overlay._format_length(sc, v)
+us.length_unit = 'CENTIMETERS'
+check("T1 centimeters", fmt(1.65) == "165 cm", fmt(1.65))
+us.length_unit = 'METERS'
+check("T2 meters", fmt(1.65) == "1.65 m", fmt(1.65))
+us.length_unit = 'MILLIMETERS'
+check("T3 millimeters", fmt(1.65) == "1650 mm", fmt(1.65))
+us.length_unit = 'CENTIMETERS'; us.scale_length = 0.01
+check("T4 unit scale applied", fmt(2.0) == "2 cm", fmt(2.0))
+us.scale_length = 1.0
+us.length_unit = 'ADAPTIVE'
+check("T5 adaptive lets Blender choose", fmt(1.65).endswith("m"), fmt(1.65))
+us.system = 'IMPERIAL'; us.length_unit = 'FEET'
+check("T6 feet", fmt(1.0) == "3.281 ft", fmt(1.0))
+us.length_unit = 'INCHES'
+check("T7 inches", fmt(0.0254) == "1 in", fmt(0.0254))
+us.system = 'NONE'
+check("T8 no unit system -> plain number", fmt(2.0) == "2", fmt(2.0))
+us.system = 'METRIC'; us.length_unit = 'CENTIMETERS'
+c = cube(); select(c)
+labels = cbb_overlay._labels(sc)
+check("T9 overlay labels use the scene unit", all(l.endswith(" cm") for l in labels) and labels[0] == "X: 200 cm", labels)
+us.length_unit = 'METERS'
+core.update_cache(bpy.context); core.state.version += 1   # new label cache key anyway includes length_unit
+labels = cbb_overlay._labels(sc)
+check("T10 labels switch with the unit", all(l.endswith(" m") for l in labels) and labels[0] == "X: 2 m", labels)
 
 # K: modifiers are included in the bounds
 reset_scene()

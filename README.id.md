@@ -11,12 +11,12 @@ Addon Blender untuk membaca dan mengubah ukuran **bounding box dari objek mesh y
 |---|---|---|---|
 | **Satu mesh**, *Follow Object Rotation* aktif (default) | **Box lokal** objek; ikut berotasi | Sepanjang sumbu objek itu sendiri | tidak ada |
 | **Satu mesh**, *Follow Object Rotation* mati | Box objek yang **sejajar sumbu world** | Sepanjang X/Y/Z world | tidak ada |
-| **Beberapa mesh** (default) | **Box global**, sejajar sumbu world | Sepanjang X/Y/Z world | **Box lokal penanda** tipis per objek (ikut rotasi masing-masing, tanpa label). Hanya tampilan |
+| **Beberapa mesh** (default) | **Box global**, sejajar sumbu world | Sepanjang X/Y/Z world | **Box penanda** tipis per objek (default sejajar world, bisa diatur ikut rotasi masing-masing; tanpa label). Hanya tampilan |
 | **Beberapa mesh**, *Follow Last Selection Rotation* aktif | Box global yang sejajar dengan objek **aktif / terakhir dipilih** | Sepanjang sumbu objek itu | penanda yang sama |
 
 Bounds dihitung dari geometri **hasil evaluasi**: modifier, Geometry Nodes, dan animasi ikut dihitung.
 
-## Panel (v0.2.0)
+## Panel
 
 - **Header seleksi**: `Selected: 1 Mesh (Nama)`, `Selected: N Meshes`, atau `No Mesh Object Selected`.
 - **Viewport Overlay**: *Show Bounding Box & Dimensions*, dan *Follow Object Rotation* (seleksi tunggal).
@@ -24,7 +24,12 @@ Bounds dihitung dari geometri **hasil evaluasi**: modifier, Geometry Nodes, dan 
 - **Transform Settings**: *Mode* (Independent default / Proportional) dan *Pivot* (Active Object Origin default / Median Point / 3D Cursor / World Origin).
 - **Advanced** (hanya saat 2+ mesh, tertutup secara default):
   - *Follow Last Selection Rotation* (default mati).
+  - *Marker Boxes Follow Object Rotation* (default mati): box penanda tiap objek mengikuti rotasi objek itu, bukan sumbu world.
   - *Selected Objects*: satu baris lipat per objek (`Objek (Mesh data)`). Buka baris untuk mengedit X/Y/Z objek itu saja. Hanya objek itu yang berubah ukuran (sepanjang sumbunya sendiri, di sekitar origin-nya, sesuai Mode); child-nya dan objek terpilih lain tidak bergeser, dan box global ikut diperbarui.
+
+## Satuan
+
+Field dan label overlay mengikuti *Scene > Units*: semua cm jika Length unit Centimeters, semua m jika Meters, dst. (Adaptive: Blender yang memilih).
 
 ## Instalasi
 
@@ -32,7 +37,7 @@ Bounds dihitung dari geometri **hasil evaluasi**: modifier, Geometry Nodes, dan 
 python build_zip.py
 ```
 
-Lalu di Blender: *Edit > Preferences > Add-ons > Install from Disk...* dan pilih `dist/combined_bounding_box_v0.2.0.zip`.
+Lalu di Blender: *Edit > Preferences > Add-ons > Install from Disk...* dan pilih `dist/combined_bounding_box_v0.2.1.zip`.
 
 ## Batasan
 

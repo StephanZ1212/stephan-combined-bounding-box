@@ -13,7 +13,9 @@ animation included):
   per object is kept as a display-only marker.
 
 Individual objects of a multi selection can be resized on their own
-(``resize_object``). Nothing in here draws anything: the panel and the
+(``resize_object``). Marker boxes are world aligned by default and follow each
+object's rotation when "Marker Boxes Follow Object Rotation" is on.
+Nothing in here draws anything: the panel and the
 viewport overlay only read ``state``, refreshed by the depsgraph / frame change
 / msgbus handlers.
 """
@@ -155,8 +157,17 @@ def object_local_dims(ob, depsgraph=None):
     return tuple(size[i] * abs(scale[i]) for i in range(3))
 
 
+def _marker_corners(entry, follow_rotation):
+    """Corners of one object's marker box: oriented with the object or world aligned."""
+    if follow_rotation:
+        return entry.corners
+    lo, hi = _min_max(entry.corners)
+    return _box_corners(lo, hi)
+
+
 def compute_boxes(objs, depsgraph=None, follow_rotation=True,
-                  follow_last_rotation=False, reference=None):
+                  follow_last_rotation=False, reference=None,
+                  marker_follow_rotation=False):
     """Boxes for ``objs`` as a namespace, or None when nothing counts."""
     entries = _entries(objs, depsgraph)
     if not entries:
@@ -202,32 +213,32 @@ def compute_boxes(objs, depsgraph=None, follow_rotation=True,
         mode='MULTI', oriented=oriented, count=len(entries),
         dims=tuple(hi[i] - lo[i] for i in range(3)),
         corners=[frame @ c for c in _box_corners(lo, hi)],
-        obj_boxes=[e.corners for e in entries[:MAX_OBJECT_BOXES]],
+        obj_boxes=[_marker_corners(e, marker_follow_rotation) for e in entries[:MAX_OBJECT_BOXES]],
         center=frame @ ((lo + hi) * 0.5), frame=frame,
         items=items, reference=ref_entry.orig.name,
     )
 
 
 def _settings(context):
-    """(follow_rotation, follow_last_rotation) with safe defaults."""
+    """(follow_rotation, follow_last_rotation, marker_follow_rotation), safe defaults."""
     try:
         s = context.window_manager.cbb
-        return s.follow_rotation, s.follow_last_rotation
+        return s.follow_rotation, s.follow_last_rotation, s.marker_follow_rotation
     except AttributeError:
-        return True, False
+        return True, False, False
 
 
 def update_cache(context):
     """Recompute the cached boxes. Returns True when something changed."""
     st = state
     try:
-        follow, follow_last = _settings(context)
+        follow, follow_last, marker_follow = _settings(context)
         objs = selected_meshes(context)
         res = None
         if objs:
             res = compute_boxes(
                 objs, context.evaluated_depsgraph_get(), follow, follow_last,
-                reference_object(context, objs),
+                reference_object(context, objs), marker_follow,
             )
     except (AttributeError, RuntimeError, ReferenceError):
         return False

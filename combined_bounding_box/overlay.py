@@ -64,17 +64,45 @@ def _geometry():
     return _cache
 
 
+# Fixed length units of Scene > Units: name -> (size in metres, symbol)
+_FIXED_UNITS = {
+    'KILOMETERS': (1000.0, "km"),
+    'METERS': (1.0, "m"),
+    'CENTIMETERS': (0.01, "cm"),
+    'MILLIMETERS': (0.001, "mm"),
+    'MICROMETERS': (1e-6, "\u00b5m"),
+    'MILES': (1609.344, "mi"),
+    'FEET': (0.3048, "ft"),
+    'INCHES': (0.0254, "in"),
+    'THOU': (0.0000254, "thou"),
+}
+
+
+def _trim(number):
+    text = ("%.3f" % number).rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
 def _format_length(scene, value):
+    """Format a length in Blender units like the scene's unit settings do.
+
+    A fixed Length unit (cm, m, mm, ft...) is used as is, so labels match the
+    panel fields; Adaptive lets Blender pick the unit.
+    """
     units = scene.unit_settings
-    scaled = value * units.scale_length
     if units.system == 'NONE':
-        return "%.3f" % scaled
+        return _trim(value)
+    metres = value * units.scale_length
+    fixed = _FIXED_UNITS.get(units.length_unit)
+    if fixed is not None:
+        factor, symbol = fixed
+        return "%s %s" % (_trim(metres / factor), symbol)
     try:
         return bpy.utils.units.to_string(
-            units.system, 'LENGTH', scaled, precision=3, split_unit=False
+            units.system, 'LENGTH', metres, precision=3, split_unit=False
         )
     except (TypeError, ValueError, RuntimeError):
-        return "%.3f" % scaled
+        return _trim(metres)
 
 
 def _labels(scene):

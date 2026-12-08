@@ -107,6 +107,13 @@ class CBB_Settings(bpy.types.PropertyGroup):
         default=False,
         update=_on_orientation_changed,
     )
+    marker_follow_rotation: BoolProperty(
+        name="Marker Boxes Follow Object Rotation",
+        description="Multi selection: orient each object's thin marker box with that object's rotation. "
+                    "Off: marker boxes are aligned with the world axes",
+        default=False,
+        update=_on_orientation_changed,
+    )
 
 
 classes = (CBB_Settings,)
