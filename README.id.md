@@ -37,7 +37,7 @@ Field dan label overlay mengikuti *Scene > Units*: semua cm jika Length unit Cen
 python build_zip.py
 ```
 
-Lalu di Blender: *Edit > Preferences > Add-ons > Install from Disk...* dan pilih `dist/combined_bounding_box_v0.2.1.zip`.
+Lalu di Blender: *Edit > Preferences > Add-ons > Install from Disk...* dan pilih `dist/combined_bounding_box_v0.2.2.zip`.
 
 ## Batasan
 

@@ -42,15 +42,16 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 python build_zip.py
 ```
 
-Then in Blender: *Edit > Preferences > Add-ons > Install from Disk...* and pick `dist/combined_bounding_box_v0.2.1.zip`.
+Then in Blender: *Edit > Preferences > Add-ons > Install from Disk...* and pick `dist/combined_bounding_box_v0.2.2.zip`.
 
 ## Tests
 
 ```
 blender -b --factory-startup --python tests/test_addon.py
+blender -b --factory-startup --python tests/test_upgrade.py   # installing over an older copy
 ```
 
-## Known limitations (v0.2.1, pre-release)
+## Known limitations (v0.2.2, pre-release)
 
 - Objects with active constraints, or parented with a non-Object parent type (bone, vertex...), are rejected with a warning.
 - Multi selection scales the global box along its axes. Non-uniform scaling of objects that are rotated differently from those axes introduces shear that Blender cannot store in loc/rot/scale, so the result is approximate (the add-on warns). Single selection and per-object edits are exact for any rotation.
