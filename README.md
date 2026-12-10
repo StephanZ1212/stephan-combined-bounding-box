@@ -13,7 +13,7 @@ Blender add-on that reads and resizes the **bounding box of the selected mesh ob
 | **One mesh**, *Follow Object Rotation* on (default) | The object's **local box**; it rotates with the object | Along the object's own axes (like Blender's *Dimensions*) | none |
 | **One mesh**, *Follow Object Rotation* off | The object's **world-aligned box** | Along world X/Y/Z | none |
 | **Several meshes** (default) | The **global box**, aligned with the world axes | Along world X/Y/Z | A thin **marker box per object** that always follows that object's rotation (no labels). Display only |
-| **Several meshes**, *Follow Last Selection Rotation* on | The global box aligned with the **active / last selected** object | Along that object's axes | same markers |
+| **Several meshes**, *Follow Active Selection Rotation* on | The global box aligned with the **active / last selected** object | Along that object's axes | same markers |
 
 Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and animation are included.
 
@@ -25,8 +25,9 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 - **Resize Mode** (own box): *Proportional* and *Independent* buttons side by side (Independent is the default).
 - **Resize Pivot** (separate box): *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.
 - **Advanced** (only with 2+ meshes, collapsed by default):
-  - *Follow Last Selection Rotation* (default off).
+  - *Follow Active Selection Rotation* (default off).
   - *Tight Mesh Bounds* (default **on**, right below it): the global box is measured from the real outermost mesh vertices along the box axes. A mesh with a local rotation then only contributes its actual extent instead of its rotated local box, so the box is the true world-axes (or reference-axes) bound of the geometry. Off: the box is built from each object's local box corners (the old behaviour, slightly larger for rotated, non-box-shaped meshes).
+  - *Viewport Decimals* (default 3, 0 to 6, right below it): maximum number of decimals shown in the X/Y/Z dimension labels in the 3D Viewport; trailing zeros are dropped, like Blender's own fields (e.g. `1070.2 mm`, never `1070.200 mm`). It applies to every selection, but the control lives in Advanced, which is shown when 2+ meshes are selected.
   - *Selected Objects*: one collapsible row per object (`Object (Mesh data)`). Expand a row to edit that object's own X/Y/Z. Only that object scales (along its own axes, around its own origin, respecting the Mode); its children and the other selected objects stay put, and the global box updates.
 
 ## Features

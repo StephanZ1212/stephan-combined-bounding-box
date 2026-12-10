@@ -14,7 +14,7 @@ triggers the resize callbacks (no recursion guard is needed).
 """
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatVectorProperty, PointerProperty
+from bpy.props import BoolProperty, EnumProperty, FloatVectorProperty, IntProperty, PointerProperty
 
 from . import core
 
@@ -100,8 +100,8 @@ class CBB_Settings(bpy.types.PropertyGroup):
         description="Show the advanced options for multiple selected meshes",
         default=False,
     )
-    follow_last_rotation: BoolProperty(
-        name="Follow Last Selection Rotation",
+    follow_active_rotation: BoolProperty(
+        name="Follow Active Selection Rotation",
         description="Multi selection: align the global box (and its dimensions) with the rotation "
                     "of the active / last selected object instead of the world axes",
         default=False,
@@ -114,6 +114,15 @@ class CBB_Settings(bpy.types.PropertyGroup):
                     "Off: use each object's local bounding box corners",
         default=True,
         update=_on_orientation_changed,
+    )
+    label_decimals: IntProperty(
+        name="Viewport Decimals",
+        description="Maximum number of decimals shown in the X/Y/Z dimension labels of the 3D Viewport "
+                    "(trailing zeros are dropped)",
+        default=3,
+        min=0,
+        max=6,
+        update=_tag_redraw,
     )
 
 

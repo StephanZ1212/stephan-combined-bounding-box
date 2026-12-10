@@ -77,9 +77,10 @@ def dims():
 # A: single cube, independent
 reset_scene()
 check("DEF defaults independent + active pivot", settings().resize_mode == "INDEPENDENT" and settings().resize_pivot == "ACTIVE", (settings().resize_mode, settings().resize_pivot))
-check("DEF v0.2.0 defaults", settings().follow_rotation and not settings().follow_last_rotation and not settings().show_advanced and settings().show_overlay)
+check("DEF v0.2.0 defaults", settings().follow_rotation and not settings().follow_active_rotation and not settings().show_advanced and settings().show_overlay)
 check("DEF no marker rotation option", not hasattr(settings(), "marker_follow_rotation"))
 check("DEF tight mesh bounds on by default", settings().tight_world_bounds)
+check("DEF viewport decimals default 3 and renamed option", settings().label_decimals == 3 and hasattr(settings(), "follow_active_rotation") and not hasattr(settings(), "follow_last_rotation"))
 c = cube()
 select(c)
 check("A1 dims read", near(dims(), (2, 2, 2)), dims())
@@ -326,17 +327,17 @@ reset_scene()
 a = cube((0, 0, 0)); b = cube((5, 0, 0)); b.rotation_euler = (0, 0, math.radians(45))
 bpy.context.view_layer.update(); select(a, b)      # b is active / last selected
 check("R3 multi list has both objects", {n for n, _ in core.state.items} == {a.name, b.name}, core.state.items)
-check("R4 follow last rotation defaults off (world box)", not core.state.oriented and near(dims(), world_dims([a, b])))
-settings().follow_last_rotation = True
+check("R4 follow active rotation defaults off (world box)", not core.state.oriented and near(dims(), world_dims([a, b])))
+settings().follow_active_rotation = True
 r2 = math.sqrt(2); k = 5 * math.cos(math.radians(45))
 exp = (k + 1 + r2, k + 1 + r2, 2)
-check("R5 follow last rotation -> box aligned with active object", core.state.oriented and near(dims(), exp), (dims(), exp))
+check("R5 follow active rotation -> box aligned with active object", core.state.oriented and near(dims(), exp), (dims(), exp))
 check("R6 aligned box is rotated in the world", len({round(p.x, 5) for p in core.state.corners}) > 2)
 check("R7 markers still present", len(core.state.obj_boxes) == 2)
 settings().resize_mode = 'PROPORTIONAL'; settings().resize_pivot = 'MEDIAN'
 d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
 check("R8 resize along the aligned frame", near(dims(), tuple(v * 2 for v in d0)) and core.state.message == "", (dims(), core.state.message))
-settings().follow_last_rotation = False
+settings().follow_active_rotation = False
 check("R9 toggle off -> back to world box", not core.state.oriented)
 
 # reference object falls back to the last selected mesh when the active one is not selected
@@ -471,12 +472,12 @@ settings().show_advanced = False
 log = draw_panel()
 check("U3 multi header, Advanced collapsed (no rows)",
       any(x == "Selected: 2 Meshes" for x in texts(log)) and ("prop", "show_advanced", "Advanced") in log
-      and ("prop", "follow_last_rotation", None) not in log and not any(e[0] == "operator" for e in log), texts(log))
+      and ("prop", "follow_active_rotation", None) not in log and not any(e[0] == "operator" for e in log), texts(log))
 settings().show_advanced = True
 core.expanded_uids.clear()
 log = draw_panel()
 check("U4 Advanced open: toggle + one row per object, rows collapsed",
-      ("prop", "follow_last_rotation", None) in log and sum(1 for e in log if e[0] == "operator") == 2
+      ("prop", "follow_active_rotation", None) in log and sum(1 for e in log if e[0] == "operator") == 2
       and sum(1 for e in log if e[:2] == ("prop", "cbb_dimensions")) == 3,  # only the 3 global fields
       [e for e in log if e[0] != "label"])
 core.expanded_uids.add(core.state.items[0][1])
@@ -493,16 +494,19 @@ reset_scene(); a = cube(); b = cube((5, 0, 0)); select(a, b)
 settings().show_advanced = True
 log = draw_panel()
 check("U7 Advanced has no marker option", not any(e[:2] == ("prop", "marker_follow_rotation") for e in log)
-      and ("prop", "follow_last_rotation", None) in log)
+      and ("prop", "follow_active_rotation", None) in log)
 settings().show_advanced = False
 log = draw_panel()
-check("U8 Advanced content hidden while collapsed", ("prop", "follow_last_rotation", None) not in log)
+check("U8 Advanced content hidden while collapsed", ("prop", "follow_active_rotation", None) not in log)
 settings().show_advanced = True
 log = draw_panel()
-i_follow = log.index(("prop", "follow_last_rotation", None)) if ("prop", "follow_last_rotation", None) in log else -1
+i_follow = log.index(("prop", "follow_active_rotation", None)) if ("prop", "follow_active_rotation", None) in log else -1
 i_tight = log.index(("prop", "tight_world_bounds", None)) if ("prop", "tight_world_bounds", None) in log else -1
-check("U8b Tight Mesh Bounds switch sits directly below Follow Last Selection Rotation",
+check("U8b Tight Mesh Bounds switch sits directly below Follow Active Selection Rotation",
       0 <= i_follow < i_tight and not any(e[0] == "prop" for e in log[i_follow + 2:i_tight]), (i_follow, i_tight))
+i_dec = log.index(("prop", "label_decimals", None)) if ("prop", "label_decimals", None) in log else -1
+check("U8c Viewport Decimals sits directly below Tight Mesh Bounds",
+      0 <= i_tight < i_dec and not any(e[0] == "prop" for e in log[i_tight + 2:i_dec]), (i_tight, i_dec))
 settings().show_advanced = False
 log = draw_panel()
 where = {e[1]: e for e in log if e[0] == "where" and e[1] in ("resize_mode", "resize_pivot")}
@@ -571,15 +575,15 @@ settings().resize_mode = 'PROPORTIONAL'; settings().resize_pivot = 'MEDIAN'
 d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
 check("V5 resize along the tight box", near(dims(), tuple(v * 2 for v in d0), 1e-3) and core.state.message == "", (dims(), core.state.message))
 
-# tight box also follows the reference rotation (Follow Last Selection Rotation)
+# tight box also follows the reference rotation (Follow Active Selection Rotation)
 reset_scene()
 sph = uv_sphere(); cu = cube((5, 0, 0)); cu.rotation_euler = (0, 0, math.radians(45)); bpy.context.view_layer.update()
 select(sph, cu)                                   # cube is active / reference
-settings().follow_last_rotation = True
+settings().follow_active_rotation = True
 k = 5 * math.cos(math.radians(45))
-check("V6 tight + follow last rotation", near(dims(), (k + 2, k + 2, 2), 1e-3), dims())
+check("V6 tight + follow active rotation", near(dims(), (k + 2, k + 2, 2), 1e-3), dims())
 settings().tight_world_bounds = False
-check("V7 follow last rotation without tight bounds (legacy)", near(dims(), (k + 1 + math.sqrt(2), k + 1 + math.sqrt(2), 2), 1e-3), dims())
+check("V7 follow active rotation without tight bounds (legacy)", near(dims(), (k + 1 + math.sqrt(2), k + 1 + math.sqrt(2), 2), 1e-3), dims())
 
 # single selection and the per-object editor are not affected
 reset_scene()
@@ -632,6 +636,34 @@ check("W6 frame change drops the cached vertices", 123456 not in core._co_cache)
 core._co_cache[123456] = ("k", None, None, None)
 cbb_handlers._on_undo_redo()
 check("W7 undo/redo drops the cached vertices", 123456 not in core._co_cache)
+
+# X: decimals of the viewport labels
+reset_scene()
+sc = bpy.context.scene
+us = sc.unit_settings
+us.system = 'METRIC'; us.scale_length = 1.0; us.length_unit = 'METERS'
+fmt = lambda v, d: cbb_overlay._format_length(sc, v, d)
+check("X1 0 decimals", fmt(1.2345, 0) == "1 m", fmt(1.2345, 0))
+check("X2 1 decimal", fmt(1.2345, 1) == "1.2 m", fmt(1.2345, 1))
+check("X3 2 decimals", fmt(1.2345, 2) == "1.23 m", fmt(1.2345, 2))
+check("X4 4 decimals", fmt(1.2345, 4) == "1.2345 m", fmt(1.2345, 4))
+check("X5 up to 6 decimals, trailing zeros dropped", fmt(1.2345, 6) == "1.2345 m", fmt(1.2345, 6))
+check("X6 whole numbers never get a trailing point", fmt(2.0, 0) == "2 m" and fmt(2.0, 3) == "2 m", (fmt(2.0, 0), fmt(2.0, 3)))
+check("X7 zero stays zero", fmt(0.0004, 2) == "0 m" and fmt(-0.0004, 2) == "0 m", (fmt(0.0004, 2), fmt(-0.0004, 2)))
+us.length_unit = 'CENTIMETERS'
+check("X8 decimals apply to the fixed unit", fmt(1.2345, 2) == "123.45 cm" and fmt(1.2345, 0) == "123 cm", (fmt(1.2345, 2), fmt(1.2345, 0)))
+us.length_unit = 'ADAPTIVE'
+check("X9 adaptive unit still honours the setting", fmt(1.2345, 1) != fmt(1.2345, 4), (fmt(1.2345, 1), fmt(1.2345, 4)))
+us.system = 'NONE'
+check("X10 no unit system", fmt(1.2345, 2) == "1.23", fmt(1.2345, 2))
+us.system = 'METRIC'; us.length_unit = 'METERS'
+c = cube(); c.scale = (1.23456, 1, 1); bpy.context.view_layer.update(); select(c)
+check("X11 labels follow the decimals value",
+      cbb_overlay._labels(sc, 2)[0] == "X: 2.47 m" and cbb_overlay._labels(sc, 4)[0] == "X: 2.4691 m" and cbb_overlay._labels(sc, 0)[0] == "X: 2 m",
+      [cbb_overlay._labels(sc, d)[0] for d in (2, 4, 0)])
+settings().label_decimals = 1
+check("X12 setting is clamped to 0..6", (setattr(settings(), "label_decimals", 99) or settings().label_decimals) == 6
+      and (setattr(settings(), "label_decimals", -5) or settings().label_decimals) == 0)
 
 # K: modifiers are included in the bounds
 reset_scene()

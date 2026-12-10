@@ -9,7 +9,7 @@ animation included):
 * One mesh selected and "Follow Object Rotation" off: world-aligned box.
 * Several meshes: the *global* box. World-aligned by default, or aligned to the
   rotation of the reference (active / last selected) object when
-  "Follow Last Selection Rotation" is on. Only this box is edited; a local box
+  "Follow Active Selection Rotation" is on. Only this box is edited; a local box
   per object is kept as a display-only marker.
 
 Individual objects of a multi selection can be resized on their own
@@ -218,7 +218,7 @@ def _tight_extents(entry, inverse, budget):
 
 
 def compute_boxes(objs, depsgraph=None, follow_rotation=True,
-                  follow_last_rotation=False, reference=None,
+                  follow_active_rotation=False, reference=None,
                   tight_bounds=True):
     """Boxes for ``objs`` as a namespace, or None when nothing counts."""
     entries = _entries(objs, depsgraph)
@@ -256,7 +256,7 @@ def compute_boxes(objs, depsgraph=None, follow_rotation=True,
                 break
     frame = Matrix.Identity(4)
     oriented = False
-    if follow_last_rotation:
+    if follow_active_rotation:
         frame = ref_entry.ev.matrix_world.decompose()[1].to_matrix().to_4x4()
         oriented = True
     inverse = frame.inverted_safe()
@@ -279,10 +279,10 @@ def compute_boxes(objs, depsgraph=None, follow_rotation=True,
 
 
 def _settings(context):
-    """(follow_rotation, follow_last_rotation, tight_world_bounds), safe defaults."""
+    """(follow_rotation, follow_active_rotation, tight_world_bounds), safe defaults."""
     try:
         s = context.window_manager.cbb
-        return s.follow_rotation, s.follow_last_rotation, s.tight_world_bounds
+        return s.follow_rotation, s.follow_active_rotation, s.tight_world_bounds
     except AttributeError:
         return True, False, True
 
@@ -291,12 +291,12 @@ def update_cache(context):
     """Recompute the cached boxes. Returns True when something changed."""
     st = state
     try:
-        follow, follow_last, tight = _settings(context)
+        follow, follow_active, tight = _settings(context)
         objs = selected_meshes(context)
         res = None
         if objs:
             res = compute_boxes(
-                objs, context.evaluated_depsgraph_get(), follow, follow_last,
+                objs, context.evaluated_depsgraph_get(), follow, follow_active,
                 reference_object(context, objs), tight,
             )
     except (AttributeError, RuntimeError, ReferenceError):

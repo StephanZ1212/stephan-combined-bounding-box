@@ -78,12 +78,14 @@ _FIXED_UNITS = {
 }
 
 
-def _trim(number):
-    text = ("%.3f" % number).rstrip("0").rstrip(".")
+def _trim(number, decimals=3):
+    text = "%.*f" % (decimals, number)
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
     return "0" if text in ("", "-0") else text
 
 
-def _format_length(scene, value):
+def _format_length(scene, value, decimals=3):
     """Format a length in Blender units like the scene's unit settings do.
 
     A fixed Length unit (cm, m, mm, ft...) is used as is, so labels match the
@@ -91,27 +93,27 @@ def _format_length(scene, value):
     """
     units = scene.unit_settings
     if units.system == 'NONE':
-        return _trim(value)
+        return _trim(value, decimals)
     metres = value * units.scale_length
     fixed = _FIXED_UNITS.get(units.length_unit)
     if fixed is not None:
         factor, symbol = fixed
-        return "%s %s" % (_trim(metres / factor), symbol)
+        return "%s %s" % (_trim(metres / factor, decimals), symbol)
     try:
         return bpy.utils.units.to_string(
-            units.system, 'LENGTH', metres, precision=3, split_unit=False
+            units.system, 'LENGTH', metres, precision=decimals, split_unit=False
         )
     except (TypeError, ValueError, RuntimeError):
-        return _trim(metres)
+        return _trim(metres, decimals)
 
 
-def _labels(scene):
+def _labels(scene, decimals=3):
     units = scene.unit_settings
-    key = (core.state.version, units.system, units.scale_length, units.length_unit)
+    key = (core.state.version, units.system, units.scale_length, units.length_unit, decimals)
     if _cache["label_key"] != key:
         _cache["label_key"] = key
         _cache["labels"] = [
-            "%s: %s" % (AXIS_NAMES[i], _format_length(scene, core.state.dims[i]))
+            "%s: %s" % (AXIS_NAMES[i], _format_length(scene, core.state.dims[i], decimals))
             for i in range(3)
         ]
     return _cache["labels"]
@@ -193,7 +195,7 @@ def _draw_pixel():
     if rv3d is None:
         return
     geo = _geometry()
-    labels = _labels(context.scene)
+    labels = _labels(context.scene, context.window_manager.cbb.label_decimals)
     eye = rv3d.view_matrix.inverted().translation
     scale = context.preferences.system.ui_scale
     font = 0
