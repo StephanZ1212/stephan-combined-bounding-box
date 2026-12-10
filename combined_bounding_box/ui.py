@@ -115,6 +115,7 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
             return
 
         box.prop(settings, "follow_last_rotation")
+        box.prop(settings, "tight_world_bounds")
         box.separator(factor=0.5)
         box.label(text="Selected Objects (%d)" % len(st.items))
 

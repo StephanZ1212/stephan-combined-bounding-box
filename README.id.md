@@ -25,6 +25,7 @@ Bounds dihitung dari geometri **hasil evaluasi**: modifier, Geometry Nodes, dan 
 - **Resize Pivot** (kotak terpisah): *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.
 - **Advanced** (hanya saat 2+ mesh, tertutup secara default):
   - *Follow Last Selection Rotation* (default mati).
+  - *Tight Mesh Bounds* (default **aktif**, tepat di bawahnya): box global dihitung dari vertex mesh yang sebenarnya (batas terluar) sepanjang sumbu box. Mesh yang punya rotasi lokal hanya menyumbang ukuran aslinya, bukan box lokalnya yang ikut berputar, jadi hasilnya benar-benar batas terluar mesh pada sumbu world (atau sumbu objek acuan). Mati: box dibangun dari sudut box lokal tiap objek (perilaku lama, sedikit lebih besar untuk mesh non-kotak yang diputar).
   - *Selected Objects*: satu baris lipat per objek (`Objek (Mesh data)`). Buka baris untuk mengedit X/Y/Z objek itu saja. Hanya objek itu yang berubah ukuran (sepanjang sumbunya sendiri, di sekitar origin-nya, sesuai Mode); child-nya dan objek terpilih lain tidak bergeser, dan box global ikut diperbarui.
 
 ## Satuan
@@ -37,7 +38,7 @@ Field dan label overlay mengikuti *Scene > Units*: semua cm jika Length unit Cen
 python build_zip.py
 ```
 
-Lalu di Blender: *Edit > Preferences > Add-ons > Install from Disk...* dan pilih `dist/combined_bounding_box_v0.2.2.zip`.
+Lalu di Blender: *Edit > Preferences > Add-ons > Install from Disk...* dan pilih `dist/combined_bounding_box_v0.2.3.zip`.
 
 ## Batasan
 

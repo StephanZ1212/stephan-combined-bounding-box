@@ -107,6 +107,14 @@ class CBB_Settings(bpy.types.PropertyGroup):
         default=False,
         update=_on_orientation_changed,
     )
+    tight_world_bounds: BoolProperty(
+        name="Tight Mesh Bounds",
+        description="Multi selection: measure the global box from the real outermost mesh points along "
+                    "the box axes, so an object with a local rotation does not add its rotated local box. "
+                    "Off: use each object's local bounding box corners",
+        default=True,
+        update=_on_orientation_changed,
+    )
 
 
 classes = (CBB_Settings,)

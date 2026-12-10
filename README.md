@@ -26,6 +26,7 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 - **Resize Pivot** (separate box): *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.
 - **Advanced** (only with 2+ meshes, collapsed by default):
   - *Follow Last Selection Rotation* (default off).
+  - *Tight Mesh Bounds* (default **on**, right below it): the global box is measured from the real outermost mesh vertices along the box axes. A mesh with a local rotation then only contributes its actual extent instead of its rotated local box, so the box is the true world-axes (or reference-axes) bound of the geometry. Off: the box is built from each object's local box corners (the old behaviour, slightly larger for rotated, non-box-shaped meshes).
   - *Selected Objects*: one collapsible row per object (`Object (Mesh data)`). Expand a row to edit that object's own X/Y/Z. Only that object scales (along its own axes, around its own origin, respecting the Mode); its children and the other selected objects stay put, and the global box updates.
 
 ## Features
@@ -42,7 +43,7 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 python build_zip.py
 ```
 
-Then in Blender: *Edit > Preferences > Add-ons > Install from Disk...* and pick `dist/combined_bounding_box_v0.2.2.zip`.
+Then in Blender: *Edit > Preferences > Add-ons > Install from Disk...* and pick `dist/combined_bounding_box_v0.2.3.zip`.
 
 ## Tests
 
@@ -51,12 +52,13 @@ blender -b --factory-startup --python tests/test_addon.py
 blender -b --factory-startup --python tests/test_upgrade.py   # installing over an older copy
 ```
 
-## Known limitations (v0.2.2, pre-release)
+## Known limitations (v0.2.3, pre-release)
 
 - Objects with active constraints, or parented with a non-Object parent type (bone, vertex...), are rejected with a warning.
 - Multi selection scales the global box along its axes. Non-uniform scaling of objects that are rotated differently from those axes introduces shear that Blender cannot store in loc/rot/scale, so the result is approximate (the add-on warns). Single selection and per-object edits are exact for any rotation.
 - Modifiers that depend on the object's own transform or on other objects (e.g. world-space textures, Boolean with another object) can make the resized result differ slightly from the typed value; the add-on warns in that case.
 - At most 256 marker boxes are drawn and 100 rows are listed in Advanced.
+- *Tight Mesh Bounds* reads the evaluated mesh vertices (cached until the geometry changes). Objects whose mesh does not hold all their geometry (for example Geometry Nodes instances), and selections above 4 million vertices, fall back to the local box corners. It applies to multi selection only; a single object keeps its exact local box.
 - Which rows are expanded in Advanced is session state (not saved in the .blend).
 - Resizing a property that has keyframes is overwritten again by its F-curve on the next frame change.
 - Blender cannot inject controls into the built-in Transform panel, so this is a separate panel placed directly below it.

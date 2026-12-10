@@ -19,6 +19,13 @@ def _refresh():
         core.tag_redraw()
 
 
+def _geometry_updated(depsgraph):
+    for update in depsgraph.updates:
+        if update.is_updated_geometry:
+            return True
+    return False
+
+
 @persistent
 def _on_depsgraph_update(scene, depsgraph):
     if not (
@@ -28,16 +35,20 @@ def _on_depsgraph_update(scene, depsgraph):
         or depsgraph.id_type_updated('COLLECTION')
     ):
         return
+    if _geometry_updated(depsgraph):
+        core.invalidate_geometry()
     _refresh()
 
 
 @persistent
 def _on_undo_redo(*args):
+    core.invalidate_geometry()
     _refresh()
 
 
 @persistent
 def _on_frame_change(*args):
+    core.invalidate_geometry()   # animated shape keys / modifiers may deform the mesh
     _refresh()
 
 
@@ -72,6 +83,7 @@ def _subscribe():
 @persistent
 def _on_load_post(*args):
     core.state.reset()
+    core.invalidate_geometry()
     _subscribe()
     _refresh()
 
@@ -86,6 +98,7 @@ def register():
 
 
 def unregister():
+    core.invalidate_geometry()
     bpy.msgbus.clear_by_owner(_owner)
     for handler_list, fn in (
         (bpy.app.handlers.depsgraph_update_post, _on_depsgraph_update),

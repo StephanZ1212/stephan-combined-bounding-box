@@ -79,6 +79,7 @@ reset_scene()
 check("DEF defaults independent + active pivot", settings().resize_mode == "INDEPENDENT" and settings().resize_pivot == "ACTIVE", (settings().resize_mode, settings().resize_pivot))
 check("DEF v0.2.0 defaults", settings().follow_rotation and not settings().follow_last_rotation and not settings().show_advanced and settings().show_overlay)
 check("DEF no marker rotation option", not hasattr(settings(), "marker_follow_rotation"))
+check("DEF tight mesh bounds on by default", settings().tight_world_bounds)
 c = cube()
 select(c)
 check("A1 dims read", near(dims(), (2, 2, 2)), dims())
@@ -496,6 +497,14 @@ check("U7 Advanced has no marker option", not any(e[:2] == ("prop", "marker_foll
 settings().show_advanced = False
 log = draw_panel()
 check("U8 Advanced content hidden while collapsed", ("prop", "follow_last_rotation", None) not in log)
+settings().show_advanced = True
+log = draw_panel()
+i_follow = log.index(("prop", "follow_last_rotation", None)) if ("prop", "follow_last_rotation", None) in log else -1
+i_tight = log.index(("prop", "tight_world_bounds", None)) if ("prop", "tight_world_bounds", None) in log else -1
+check("U8b Tight Mesh Bounds switch sits directly below Follow Last Selection Rotation",
+      0 <= i_follow < i_tight and not any(e[0] == "prop" for e in log[i_follow + 2:i_tight]), (i_follow, i_tight))
+settings().show_advanced = False
+log = draw_panel()
 where = {e[1]: e for e in log if e[0] == "where" and e[1] in ("resize_mode", "resize_pivot")}
 mode_w, pivot_w = where["resize_mode"], where["resize_pivot"]
 check("U9 Mode and Pivot are drawn in two separate boxes",
@@ -537,6 +546,92 @@ us.length_unit = 'METERS'
 core.update_cache(bpy.context); core.state.version += 1   # new label cache key anyway includes length_unit
 labels = cbb_overlay._labels(sc)
 check("T10 labels switch with the unit", all(l.endswith(" m") for l in labels) and labels[0] == "X: 2 m", labels)
+
+# V: tight mesh bounds (multi selection): outermost mesh points along the box axes
+def uv_sphere(location=(0, 0, 0), rot_z=0.0):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=32, ring_count=16, location=location)
+    s = bpy.context.active_object
+    s.rotation_euler = (0, 0, math.radians(rot_z))
+    bpy.context.view_layer.update()
+    return s
+
+reset_scene()
+sph = uv_sphere(rot_z=45); cu = cube((5, 0, 0)); select(sph, cu)
+check("V1 default on: global box = real mesh extent (not the rotated local box)",
+      settings().tight_world_bounds and near(dims(), (7, 2, 2), 1e-3), dims())
+settings().tight_world_bounds = False
+check("V2 off: legacy box from rotated local box corners", near(dims(), (math.sqrt(2) + 6, 2 * math.sqrt(2), 2), 1e-3), dims())
+settings().tight_world_bounds = True
+check("V3 back on", near(dims(), (7, 2, 2), 1e-3), dims())
+check("V4 markers still follow each object's rotation",
+      any(len({round(p.x, 5) for p in box}) > 2 for box in core.state.obj_boxes))
+
+# resizing the tight global box (uniform -> exact)
+settings().resize_mode = 'PROPORTIONAL'; settings().resize_pivot = 'MEDIAN'
+d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
+check("V5 resize along the tight box", near(dims(), tuple(v * 2 for v in d0), 1e-3) and core.state.message == "", (dims(), core.state.message))
+
+# tight box also follows the reference rotation (Follow Last Selection Rotation)
+reset_scene()
+sph = uv_sphere(); cu = cube((5, 0, 0)); cu.rotation_euler = (0, 0, math.radians(45)); bpy.context.view_layer.update()
+select(sph, cu)                                   # cube is active / reference
+settings().follow_last_rotation = True
+k = 5 * math.cos(math.radians(45))
+check("V6 tight + follow last rotation", near(dims(), (k + 2, k + 2, 2), 1e-3), dims())
+settings().tight_world_bounds = False
+check("V7 follow last rotation without tight bounds (legacy)", near(dims(), (k + 1 + math.sqrt(2), k + 1 + math.sqrt(2), 2), 1e-3), dims())
+
+# single selection and the per-object editor are not affected
+reset_scene()
+sph = uv_sphere(rot_z=45); select(sph)
+check("V8 single object keeps its exact local box", near(dims(), (2, 2, 2), 1e-3) and core.state.mode == 'SINGLE', dims())
+
+# fallback: when the mesh does not span the whole bound box the corners are used
+reset_scene()
+c = cube(); bpy.context.view_layer.update()
+ents = core._entries([c], bpy.context.evaluated_depsgraph_get())
+inv = bpy.context.evaluated_depsgraph_get() and core.Matrix.Identity(4)
+ok_ext = core._tight_extents(ents[0], inv, [10])
+ents[0].hi = ents[0].hi * 2          # pretend the bound box is larger than the mesh (e.g. GN instances)
+bad_ext = core._tight_extents(ents[0], inv, [10])
+over_budget = core._tight_extents(core._entries([c], bpy.context.evaluated_depsgraph_get())[0], inv, [3])
+check("V9 mesh spanning the bound box is measured", ok_ext is not None and near(tuple(ok_ext[1] - ok_ext[0]), (2, 2, 2)), ok_ext)
+check("V10 mismatching mesh falls back to the corners", bad_ext is None)
+check("V11 vertex budget falls back to the corners", over_budget is None)
+
+# W: vertex cache for Tight Mesh Bounds
+reset_scene()
+sph = uv_sphere(rot_z=45); cu = cube((5, 0, 0)); select(sph, cu)
+settings().tight_world_bounds = True
+core.invalidate_geometry(); core.state.signature = None; core.update_cache(bpy.context)
+entry = core._co_cache.get(sph.session_uid)
+check("W1 vertex data cached after the first measurement", entry is not None and entry[1] is not None and len(core._co_cache) == 2)
+first = entry[1]
+sph.location = (0, 0.5, 0); bpy.context.view_layer.update(); core.update_cache(bpy.context)
+check("W2 moving objects reuses the cached vertices", core._co_cache[sph.session_uid][1] is first)
+check("W3 and the box still follows the move", near(dims(), (7, 2.5, 2), 1e-3), dims())
+select(cu)
+check("W4 cache is pruned to the selected objects", sph.session_uid not in core._co_cache)
+
+# geometry change inside the bound box: only a geometry update refreshes the cache
+reset_scene()
+sph = uv_sphere(rot_z=45); cu = cube((5, 0, 0)); select(sph, cu)
+base = dims()
+sph.data.vertices[0].co = (1.0, 1.0, 0.0)        # stays inside the local bound box, but sticks out when rotated
+sph.data.update(); bpy.context.view_layer.update()
+core.update_cache(bpy.context)
+after_handler = dims()
+core.invalidate_geometry(); core.update_cache(bpy.context)
+check("W5 invalidating the vertex cache picks up the changed mesh", abs(dims()[1] - (1 + math.sqrt(2))) < 1e-3, (base, after_handler, dims()))
+
+# the handlers invalidate the cache
+from combined_bounding_box import handlers as cbb_handlers
+core._co_cache[123456] = ("k", None, None, None)
+cbb_handlers._on_frame_change()
+check("W6 frame change drops the cached vertices", 123456 not in core._co_cache)
+core._co_cache[123456] = ("k", None, None, None)
+cbb_handlers._on_undo_redo()
+check("W7 undo/redo drops the cached vertices", 123456 not in core._co_cache)
 
 # K: modifiers are included in the bounds
 reset_scene()

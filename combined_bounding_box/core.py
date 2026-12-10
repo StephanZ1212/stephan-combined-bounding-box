@@ -14,6 +14,9 @@ animation included):
 
 Individual objects of a multi selection can be resized on their own
 (``resize_object``). Marker boxes always follow each object's rotation.
+With "Tight Mesh Bounds" (default) the global box of a multi selection is measured
+from the real mesh vertices along the box axes, so a rotated object only
+contributes its outermost points instead of its rotated local box.
 Nothing in here draws anything: the panel and the
 viewport overlay only read ``state``, refreshed by the depsgraph / frame change
 / msgbus handlers.
@@ -23,6 +26,7 @@ import math
 from types import SimpleNamespace
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 MSG_NO_MESH = "No Mesh Object Selected"
@@ -40,9 +44,21 @@ MSG_APPROX = (
 
 MIN_DIMENSION = 1e-6
 MAX_OBJECT_BOXES = 256  # per-object marker boxes drawn in multi selection
+MAX_TIGHT_VERTICES = 4_000_000  # above this the corner based box is used (speed)
 
 # Advanced list rows the user expanded (session UI state, keyed by session_uid).
 expanded_uids = set()
+
+# Local vertex coordinates of the selected meshes for "Tight Mesh Bounds":
+# session_uid -> (key, coordinates, local min, local max). Moving or rotating
+# objects does not change them, so they are only re-read after
+# ``invalidate_geometry()`` (geometry updates, frame changes, undo/redo, file load).
+_co_cache = {}
+
+
+def invalidate_geometry():
+    """Forget the cached vertex coordinates (the geometry may have changed)."""
+    _co_cache.clear()
 
 
 class _State:
@@ -156,8 +172,54 @@ def object_local_dims(ob, depsgraph=None):
     return tuple(size[i] * abs(scale[i]) for i in range(3))
 
 
+def _tight_extents(entry, inverse, budget):
+    """Min / max of an object's real (evaluated) vertices along the box axes.
+
+    ``inverse`` maps world space into the box axes. Returns (min, max) Vectors,
+    or None when the mesh cannot be trusted to hold the whole geometry (e.g.
+    Geometry Nodes instances) or the vertex budget is used up; the caller then
+    falls back to the object's local box corners.
+    """
+    mesh = getattr(entry.ev, "data", None)
+    vertices = getattr(mesh, "vertices", None)
+    if vertices is None:
+        return None
+    count = len(vertices)
+    if count == 0 or count > budget[0]:
+        return None
+    budget[0] -= count
+
+    uid = entry.orig.session_uid
+    key = (count, tuple(entry.lo), tuple(entry.hi))
+    cached = _co_cache.get(uid)
+    if cached is None or cached[0] != key:
+        co = np.empty(count * 3, dtype=np.float32)
+        vertices.foreach_get("co", co)
+        co = co.reshape(count, 3)
+        lmin, lmax = co.min(axis=0), co.max(axis=0)
+        # The mesh must span exactly the object's bound box, otherwise part of
+        # the geometry lives elsewhere and the box corners are the safer answer.
+        tolerance = 1e-4 * max(1.0, max(entry.hi - entry.lo))
+        trusted = all(
+            abs(lmin[i] - entry.lo[i]) <= tolerance and abs(lmax[i] - entry.hi[i]) <= tolerance
+            for i in range(3)
+        )
+        cached = (key, co if trusted else None, lmin, lmax)
+        _co_cache[uid] = cached
+    co = cached[1]
+    if co is None:
+        return None
+
+    m = inverse @ entry.ev.matrix_world
+    a = np.array([[m[r][c] for c in range(3)] for r in range(3)], dtype=np.float32)
+    t = np.array([m[r][3] for r in range(3)], dtype=np.float32)
+    values = co @ a.T + t
+    return Vector(values.min(axis=0).tolist()), Vector(values.max(axis=0).tolist())
+
+
 def compute_boxes(objs, depsgraph=None, follow_rotation=True,
-                  follow_last_rotation=False, reference=None):
+                  follow_last_rotation=False, reference=None,
+                  tight_bounds=True):
     """Boxes for ``objs`` as a namespace, or None when nothing counts."""
     entries = _entries(objs, depsgraph)
     if not entries:
@@ -198,7 +260,14 @@ def compute_boxes(objs, depsgraph=None, follow_rotation=True,
         frame = ref_entry.ev.matrix_world.decompose()[1].to_matrix().to_4x4()
         oriented = True
     inverse = frame.inverted_safe()
-    lo, hi = _min_max([inverse @ c for e in entries for c in e.corners])
+    budget = [MAX_TIGHT_VERTICES]
+    extents = []
+    for e in entries:
+        extent = _tight_extents(e, inverse, budget) if tight_bounds else None
+        if extent is None:
+            extent = _min_max([inverse @ c for c in e.corners])
+        extents.append(extent)
+    lo, hi = _min_max([p for extent in extents for p in extent])
     return SimpleNamespace(
         mode='MULTI', oriented=oriented, count=len(entries),
         dims=tuple(hi[i] - lo[i] for i in range(3)),
@@ -210,28 +279,33 @@ def compute_boxes(objs, depsgraph=None, follow_rotation=True,
 
 
 def _settings(context):
-    """(follow_rotation, follow_last_rotation) with safe defaults."""
+    """(follow_rotation, follow_last_rotation, tight_world_bounds), safe defaults."""
     try:
         s = context.window_manager.cbb
-        return s.follow_rotation, s.follow_last_rotation
+        return s.follow_rotation, s.follow_last_rotation, s.tight_world_bounds
     except AttributeError:
-        return True, False
+        return True, False, True
 
 
 def update_cache(context):
     """Recompute the cached boxes. Returns True when something changed."""
     st = state
     try:
-        follow, follow_last = _settings(context)
+        follow, follow_last, tight = _settings(context)
         objs = selected_meshes(context)
         res = None
         if objs:
             res = compute_boxes(
                 objs, context.evaluated_depsgraph_get(), follow, follow_last,
-                reference_object(context, objs),
+                reference_object(context, objs), tight,
             )
     except (AttributeError, RuntimeError, ReferenceError):
         return False
+
+    # Keep cached vertices only for the objects the global box is measured from.
+    keep = {uid for _name, uid in res.items} if res is not None and res.mode == 'MULTI' else set()
+    for uid in [u for u in _co_cache if u not in keep]:
+        del _co_cache[uid]
 
     signature = None
     if res is not None:

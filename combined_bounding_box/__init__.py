@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Combined Bounding Box",
     "author": "Stephan A",
-    "version": (0, 2, 2),
+    "version": (0, 2, 3),
     "blender": (5, 2, 0),
     "location": "3D Viewport > Sidebar (N) > Item > Combined Bounding Box",
     "description": "Read and resize the combined bounding box of the selected "
