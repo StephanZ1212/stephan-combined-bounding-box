@@ -11,7 +11,7 @@ Addon Blender untuk membaca dan mengubah ukuran **bounding box dari objek mesh y
 |---|---|---|---|
 | **Satu mesh**, *Follow Object Rotation* aktif (default) | **Box lokal** objek; ikut berotasi | Sepanjang sumbu objek itu sendiri | tidak ada |
 | **Satu mesh**, *Follow Object Rotation* mati | Box objek yang **sejajar sumbu world** | Sepanjang X/Y/Z world | tidak ada |
-| **Beberapa mesh** (default) | **Box global**, sejajar sumbu world | Sepanjang X/Y/Z world | **Box penanda** tipis per objek (default sejajar world, bisa diatur ikut rotasi masing-masing; tanpa label). Hanya tampilan |
+| **Beberapa mesh** (default) | **Box global**, sejajar sumbu world | Sepanjang X/Y/Z world | **Box penanda** tipis per objek yang selalu ikut rotasi objeknya (tanpa label). Hanya tampilan |
 | **Beberapa mesh**, *Follow Last Selection Rotation* aktif | Box global yang sejajar dengan objek **aktif / terakhir dipilih** | Sepanjang sumbu objek itu | penanda yang sama |
 
 Bounds dihitung dari geometri **hasil evaluasi**: modifier, Geometry Nodes, dan animasi ikut dihitung.
@@ -21,10 +21,10 @@ Bounds dihitung dari geometri **hasil evaluasi**: modifier, Geometry Nodes, dan 
 - **Header seleksi**: `Selected: 1 Mesh (Nama)`, `Selected: N Meshes`, atau `No Mesh Object Selected`.
 - **Viewport Overlay**: *Show Bounding Box & Dimensions*, dan *Follow Object Rotation* (seleksi tunggal).
 - **Dimensions** / **Global Dimensions**: X/Y/Z yang bisa diedit, beserta keterangan sumbu yang dipakai.
-- **Transform Settings**: *Mode* (Independent default / Proportional) dan *Pivot* (Active Object Origin default / Median Point / 3D Cursor / World Origin).
+- **Resize Mode** (kotak sendiri): tombol *Proportional* dan *Independent* berdampingan (default Independent).
+- **Resize Pivot** (kotak terpisah): *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.
 - **Advanced** (hanya saat 2+ mesh, tertutup secara default):
   - *Follow Last Selection Rotation* (default mati).
-  - *Marker Boxes Follow Object Rotation* (default mati): box penanda tiap objek mengikuti rotasi objek itu, bukan sumbu world.
   - *Selected Objects*: satu baris lipat per objek (`Objek (Mesh data)`). Buka baris untuk mengedit X/Y/Z objek itu saja. Hanya objek itu yang berubah ukuran (sepanjang sumbunya sendiri, di sekitar origin-nya, sesuai Mode); child-nya dan objek terpilih lain tidak bergeser, dan box global ikut diperbarui.
 
 ## Satuan

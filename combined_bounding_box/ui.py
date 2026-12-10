@@ -94,11 +94,15 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
 
     def _draw_transform_settings(self, layout, settings):
         layout.separator(factor=0.5)
-        layout.label(text="Transform Settings")
+        layout.label(text="Resize Mode")
         box = layout.box()
-        col = _property_split_column(box)
-        col.prop(settings, "resize_mode", text="Mode", expand=True)
-        col.prop(settings, "resize_pivot", text="Pivot")
+        row = box.row(align=True)
+        row.prop(settings, "resize_mode", expand=True)   # Proportional | Independent, side by side
+
+        layout.separator(factor=0.5)
+        layout.label(text="Resize Pivot")
+        box = layout.box()
+        box.prop(settings, "resize_pivot", text="")
 
     def _draw_advanced(self, layout, settings, st):
         layout.separator(factor=0.5)
@@ -111,7 +115,6 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
             return
 
         box.prop(settings, "follow_last_rotation")
-        box.prop(settings, "marker_follow_rotation")
         box.separator(factor=0.5)
         box.label(text="Selected Objects (%d)" % len(st.items))
 

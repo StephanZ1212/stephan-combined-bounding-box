@@ -78,7 +78,7 @@ def dims():
 reset_scene()
 check("DEF defaults independent + active pivot", settings().resize_mode == "INDEPENDENT" and settings().resize_pivot == "ACTIVE", (settings().resize_mode, settings().resize_pivot))
 check("DEF v0.2.0 defaults", settings().follow_rotation and not settings().follow_last_rotation and not settings().show_advanced and settings().show_overlay)
-check("DEF markers do not follow rotation by default", not settings().marker_follow_rotation)
+check("DEF no marker rotation option", not hasattr(settings(), "marker_follow_rotation"))
 c = cube()
 select(c)
 check("A1 dims read", near(dims(), (2, 2, 2)), dims())
@@ -237,14 +237,13 @@ check("N2 global dims = world AABB", near(dims(), world_dims([a, b])), dims())
 check("N3 global box axis aligned",
       len({round(p.x, 5) for p in core.state.corners}) == 2 and len({round(p.y, 5) for p in core.state.corners}) == 2
       and len({round(p.z, 5) for p in core.state.corners}) == 2)
-check("N4 marker boxes are world-aligned by default",
-      len(core.state.obj_boxes) == 2 and all(len({round(p.x, 5) for p in box}) == 2 for box in core.state.obj_boxes))
-settings().marker_follow_rotation = True
-check("N5 marker boxes follow object rotation when enabled",
-      any(len({round(p.x, 5) for p in box}) > 2 for box in core.state.obj_boxes)
-      and any(len({round(p.x, 5) for p in box}) == 2 for box in core.state.obj_boxes))
-check("N5b toggling markers does not change the global box", near(dims(), world_dims([a, b])), dims())
-settings().marker_follow_rotation = False
+check("N4 marker box of the rotated object follows its rotation",
+      any(len({round(p.x, 5) for p in box}) > 2 for box in core.state.obj_boxes))
+check("N5 marker box of the unrotated object stays aligned",
+      any(len({round(p.x, 5) for p in box}) == 2 for box in core.state.obj_boxes))
+check("N5b the global box stays world aligned", len({round(p.x, 5) for p in core.state.corners}) == 2)
+check("N5c there is no marker rotation option any more",
+      not hasattr(settings(), "marker_follow_rotation"))
 settings().resize_mode = 'PROPORTIONAL'; settings().resize_pivot = 'MEDIAN'
 d0 = dims(); set_dims((d0[0] * 2, d0[1], d0[2]))
 check("N6 resizing global box", near(dims(), tuple(v * 2 for v in d0)), dims())
@@ -400,9 +399,14 @@ import types
 from combined_bounding_box import ui as cbb_ui
 
 
+_box_counter = [0]
+
+
 class _Rec:
-    def __init__(self, log):
+    def __init__(self, log, path=(), align=False):
         self._log = log
+        self._path = path
+        self._align = align
 
     def __setattr__(self, key, value):
         object.__setattr__(self, key, value)
@@ -415,6 +419,7 @@ class _Rec:
         if index >= 0:
             value[index]
         self._log.append(("prop", prop, text))
+        self._log.append(("where", prop, self._path, bool(kw.get("expand")), self._align))
 
     def operator(self, idname, text="", **kw):
         assert idname == "cbb.toggle_object_row"
@@ -425,13 +430,14 @@ class _Rec:
         pass
 
     def box(self):
-        return _Rec(self._log)
+        _box_counter[0] += 1
+        return _Rec(self._log, self._path + ("box%d" % _box_counter[0],))
 
     def column(self, **kw):
-        return _Rec(self._log)
+        return _Rec(self._log, self._path + ("column",), kw.get("align", False))
 
     def row(self, **kw):
-        return _Rec(self._log)
+        return _Rec(self._log, self._path + ("row",), kw.get("align", False))
 
 
 def draw_panel():
@@ -485,10 +491,19 @@ check("U6 message shown", any("test message" in x for x in texts(log)))
 reset_scene(); a = cube(); b = cube((5, 0, 0)); select(a, b)
 settings().show_advanced = True
 log = draw_panel()
-check("U7 Advanced shows the marker rotation toggle", ("prop", "marker_follow_rotation", None) in log)
+check("U7 Advanced has no marker option", not any(e[:2] == ("prop", "marker_follow_rotation") for e in log)
+      and ("prop", "follow_last_rotation", None) in log)
 settings().show_advanced = False
 log = draw_panel()
-check("U8 toggle hidden while Advanced is collapsed", ("prop", "marker_follow_rotation", None) not in log)
+check("U8 Advanced content hidden while collapsed", ("prop", "follow_last_rotation", None) not in log)
+where = {e[1]: e for e in log if e[0] == "where" and e[1] in ("resize_mode", "resize_pivot")}
+mode_w, pivot_w = where["resize_mode"], where["resize_pivot"]
+check("U9 Mode and Pivot are drawn in two separate boxes",
+      mode_w[2] and pivot_w[2] and mode_w[2][0].startswith("box") and pivot_w[2][0].startswith("box")
+      and mode_w[2][0] != pivot_w[2][0], (mode_w, pivot_w))
+check("U10 Mode buttons are an expanded row (side by side), not a stacked split column",
+      mode_w[2][-1] == "row" and mode_w[3] is True, mode_w)
+check("U11 Pivot is a plain dropdown without a label", ("prop", "resize_pivot", "") in log)
 
 # T: displayed units follow Scene > Units
 from combined_bounding_box import overlay as cbb_overlay

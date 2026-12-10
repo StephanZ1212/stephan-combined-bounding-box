@@ -12,7 +12,7 @@ Blender add-on that reads and resizes the **bounding box of the selected mesh ob
 |---|---|---|---|
 | **One mesh**, *Follow Object Rotation* on (default) | The object's **local box**; it rotates with the object | Along the object's own axes (like Blender's *Dimensions*) | none |
 | **One mesh**, *Follow Object Rotation* off | The object's **world-aligned box** | Along world X/Y/Z | none |
-| **Several meshes** (default) | The **global box**, aligned with the world axes | Along world X/Y/Z | A thin **marker box per object** (world-aligned by default, optionally follows each object's rotation; no labels). Display only |
+| **Several meshes** (default) | The **global box**, aligned with the world axes | Along world X/Y/Z | A thin **marker box per object** that always follows that object's rotation (no labels). Display only |
 | **Several meshes**, *Follow Last Selection Rotation* on | The global box aligned with the **active / last selected** object | Along that object's axes | same markers |
 
 Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and animation are included.
@@ -22,10 +22,10 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 - **Selection header**: `Selected: 1 Mesh (Name)`, `Selected: N Meshes` or `No Mesh Object Selected`.
 - **Viewport Overlay**: *Show Bounding Box & Dimensions*, and *Follow Object Rotation* (single selection).
 - **Dimensions** / **Global Dimensions**: editable X/Y/Z, aligned fields, with the axes in use shown below.
-- **Transform Settings**: *Mode* (Independent default / Proportional) and *Pivot* (Active Object Origin default / Median Point / 3D Cursor / World Origin).
+- **Resize Mode** (own box): *Proportional* and *Independent* buttons side by side (Independent is the default).
+- **Resize Pivot** (separate box): *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.
 - **Advanced** (only with 2+ meshes, collapsed by default):
   - *Follow Last Selection Rotation* (default off).
-  - *Marker Boxes Follow Object Rotation* (default off): orient each object's thin marker box with that object's rotation instead of the world axes.
   - *Selected Objects*: one collapsible row per object (`Object (Mesh data)`). Expand a row to edit that object's own X/Y/Z. Only that object scales (along its own axes, around its own origin, respecting the Mode); its children and the other selected objects stay put, and the global box updates.
 
 ## Features
