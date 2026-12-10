@@ -23,10 +23,10 @@ Bounds dihitung dari geometri **hasil evaluasi**: modifier, Geometry Nodes, dan 
 - **Dimensions** / **Global Dimensions**: X/Y/Z yang bisa diedit, beserta keterangan sumbu yang dipakai.
 - **Resize Mode** (kotak sendiri): tombol *Proportional* dan *Independent* berdampingan (default Independent).
 - **Resize Pivot** (kotak terpisah): *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.
-- **Advanced** (hanya saat 2+ mesh, tertutup secara default):
+- **Advanced** (tertutup secara default; tampil selama minimal satu mesh terseleksi). Untuk satu mesh isinya *Viewport Decimals*; untuk 2+ mesh ada juga opsi di bawah ini:
   - *Follow Active Selection Rotation* (default mati).
   - *Tight Mesh Bounds* (default **aktif**, tepat di bawahnya): box global dihitung dari vertex mesh yang sebenarnya (batas terluar) sepanjang sumbu box. Mesh yang punya rotasi lokal hanya menyumbang ukuran aslinya, bukan box lokalnya yang ikut berputar, jadi hasilnya benar-benar batas terluar mesh pada sumbu world (atau sumbu objek acuan). Mati: box dibangun dari sudut box lokal tiap objek (perilaku lama, sedikit lebih besar untuk mesh non-kotak yang diputar).
-  - *Viewport Decimals* (default 3, 0 sampai 6, tepat di bawahnya): jumlah desimal maksimum pada label dimensi X/Y/Z di viewport; nol di belakang dibuang seperti field Blender sendiri (mis. `1070.2 mm`). Berlaku untuk semua seleksi, tetapi kontrolnya ada di Advanced yang tampil saat 2+ mesh terseleksi.
+  - *Viewport Decimals* (default 3, 0 sampai 6, tepat di bawahnya): jumlah desimal maksimum pada label dimensi X/Y/Z di viewport; nol di belakang dibuang seperti field Blender sendiri (mis. `1070.2 mm`). Berlaku untuk semua seleksi dan juga tersedia di Advanced saat satu mesh terseleksi.
   - *Selected Objects*: satu baris lipat per objek (`Objek (Mesh data)`). Buka baris untuk mengedit X/Y/Z objek itu saja. Hanya objek itu yang berubah ukuran (sepanjang sumbunya sendiri, di sekitar origin-nya, sesuai Mode); child-nya dan objek terpilih lain tidak bergeser, dan box global ikut diperbarui.
 
 ## Satuan

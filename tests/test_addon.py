@@ -518,6 +518,30 @@ check("U10 Mode buttons are an expanded row (side by side), not a stacked split 
       mode_w[2][-1] == "row" and mode_w[3] is True, mode_w)
 check("U11 Pivot is a plain dropdown without a label", ("prop", "resize_pivot", "") in log)
 
+# U12: single selection still gets the Advanced drawer with the decimals option
+reset_scene(); c = cube(); select(c)
+settings().show_advanced = False
+log = draw_panel()
+check("U12 Advanced header is shown for a single mesh", ("prop", "show_advanced", "Advanced") in log, [e for e in log if e[0] != "label"])
+check("U13 ...collapsed: no options visible yet", ("prop", "label_decimals", None) not in log)
+settings().show_advanced = True
+core.expanded_uids.clear()
+log = draw_panel()
+check("U14 single mesh: Viewport Decimals is available in Advanced", ("prop", "label_decimals", None) in log)
+check("U15 single mesh: multi-only options and the object list are hidden",
+      ("prop", "follow_active_rotation", None) not in log and ("prop", "tight_world_bounds", None) not in log
+      and not any(e[0] == "operator" for e in log) and not any("Selected Objects" in x for x in texts(log)), [e for e in log if e[0] != "label"])
+select()
+log = draw_panel()
+check("U16 no selection: no Advanced drawer", ("prop", "show_advanced", "Advanced") not in log and ("prop", "label_decimals", None) not in log)
+reset_scene(); a = cube(); b = cube((5, 0, 0)); select(a, b)
+settings().show_advanced = True
+log = draw_panel()
+check("U17 multi selection still shows every Advanced option in order",
+      [e[1] for e in log if e[0] == "prop" and e[1] in ("follow_active_rotation", "tight_world_bounds", "label_decimals")]
+      == ["follow_active_rotation", "tight_world_bounds", "label_decimals"] and sum(1 for e in log if e[0] == "operator") == 2)
+settings().show_advanced = False
+
 # T: displayed units follow Scene > Units
 from combined_bounding_box import overlay as cbb_overlay
 reset_scene()

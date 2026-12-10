@@ -24,10 +24,10 @@ Bounds come from the **evaluated** geometry, so modifiers, Geometry Nodes and an
 - **Dimensions** / **Global Dimensions**: editable X/Y/Z, aligned fields, with the axes in use shown below.
 - **Resize Mode** (own box): *Proportional* and *Independent* buttons side by side (Independent is the default).
 - **Resize Pivot** (separate box): *Active Object Origin* (default), Median Point, 3D Cursor, World Origin.
-- **Advanced** (only with 2+ meshes, collapsed by default):
+- **Advanced** (collapsed by default; shown whenever at least one mesh is selected). With a single mesh it holds *Viewport Decimals*; with 2+ meshes it also holds the options below:
   - *Follow Active Selection Rotation* (default off).
   - *Tight Mesh Bounds* (default **on**, right below it): the global box is measured from the real outermost mesh vertices along the box axes. A mesh with a local rotation then only contributes its actual extent instead of its rotated local box, so the box is the true world-axes (or reference-axes) bound of the geometry. Off: the box is built from each object's local box corners (the old behaviour, slightly larger for rotated, non-box-shaped meshes).
-  - *Viewport Decimals* (default 3, 0 to 6, right below it): maximum number of decimals shown in the X/Y/Z dimension labels in the 3D Viewport; trailing zeros are dropped, like Blender's own fields (e.g. `1070.2 mm`, never `1070.200 mm`). It applies to every selection, but the control lives in Advanced, which is shown when 2+ meshes are selected.
+  - *Viewport Decimals* (default 3, 0 to 6, right below it): maximum number of decimals shown in the X/Y/Z dimension labels in the 3D Viewport; trailing zeros are dropped, like Blender's own fields (e.g. `1070.2 mm`, never `1070.200 mm`). It applies to every selection and is available in Advanced for a single mesh as well.
   - *Selected Objects*: one collapsible row per object (`Object (Mesh data)`). Expand a row to edit that object's own X/Y/Z. Only that object scales (along its own axes, around its own origin, respecting the Mode); its children and the other selected objects stay put, and the global box updates.
 
 ## Features

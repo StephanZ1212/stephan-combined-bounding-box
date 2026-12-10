@@ -43,7 +43,7 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
         self._draw_overlay(layout, settings, st)
         self._draw_dimensions(layout, context, settings, st)
         self._draw_transform_settings(layout, settings)
-        if st.valid and st.count >= 2:
+        if st.valid:
             self._draw_advanced(layout, settings, st)
 
     # -- sections ---------------------------------------------------------
@@ -114,9 +114,14 @@ class VIEW3D_PT_combined_bounding_box(bpy.types.Panel):
         if not settings.show_advanced:
             return
 
-        box.prop(settings, "follow_active_rotation")
-        box.prop(settings, "tight_world_bounds")
-        box.prop(settings, "label_decimals")
+        multi = st.count >= 2
+        if multi:   # these only make sense for several meshes
+            box.prop(settings, "follow_active_rotation")
+            box.prop(settings, "tight_world_bounds")
+        box.prop(settings, "label_decimals")   # always available, also for a single mesh
+        if not multi:
+            return
+
         box.separator(factor=0.5)
         box.label(text="Selected Objects (%d)" % len(st.items))
 
